@@ -87,6 +87,14 @@ func (a *App) OAuthEnabled() bool {
 	return a.Opts.ClaudeOAuth
 }
 
+// RetryOAuth forgets the last result so the next Limits call fetches again
+// (also after a keychain failure, which is not retried on its own).
+func (a *App) RetryOAuth() {
+	a.mu.Lock()
+	a.oauth = limits.OAuthResult{}
+	a.mu.Unlock()
+}
+
 // OAuthStatus is the last OAuth fetch (zero value when none ran yet).
 func (a *App) OAuthStatus() limits.OAuthResult {
 	a.mu.Lock()
@@ -115,7 +123,8 @@ func (a *App) Limits(ctx context.Context, now time.Time) ([]model.LimitStatus, e
 	out := append([]model.LimitStatus(nil), a.Store.Limits()...)
 	if a.OAuthEnabled() {
 		a.mu.Lock()
-		if a.oauth.At.IsZero() || time.Since(a.oauth.At) > 60*time.Second {
+		stale := a.oauth.At.IsZero() || time.Since(a.oauth.At) > 60*time.Second
+		if stale && !a.oauth.NeedsUser {
 			a.mu.Unlock()
 			r := limits.ClaudeOAuth(ctx) // may wait on a keychain prompt; not under the lock
 			a.mu.Lock()

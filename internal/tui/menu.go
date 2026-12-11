@@ -96,6 +96,12 @@ func menuItems() []menuItem {
 			},
 			hint: "Exact 5h/weekly % via Claude's OAuth usage endpoint (token read from the macOS Keychain), or an estimate from logs",
 			act: func(m *Model, dir int) tea.Cmd {
+				if dir == 0 && m.a.OAuthEnabled() && m.a.OAuthStatus().Err != nil {
+					m.a.RetryOAuth()
+					m.setToast("retrying Claude OAuth (macOS may ask to allow keychain access)…", false)
+					m.loading = true
+					return refreshCmd(m.a)
+				}
 				on := !m.a.OAuthEnabled()
 				if err := m.a.SetClaudeOAuth(on); err != nil {
 					m.setToast("could not save config: "+err.Error(), true)
@@ -286,9 +292,9 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		case "o":
 			// Toggle OAuth from the diagnostics panel and re-run the check.
+			// Diagnose does the one fetch and the dashboard reuses it.
 			_ = m.a.SetClaudeOAuth(!m.a.OAuthEnabled())
-			m.loading = true
-			return m, tea.Batch(m.runDiag(), refreshCmd(m.a))
+			return m, m.runDiag()
 		}
 	}
 	m.layoutTable()
@@ -331,7 +337,7 @@ func (m Model) viewMenu() string {
 	hint := items[m.menuIdx].hint
 	if items[m.menuIdx].label == "Claude limits" && m.a.OAuthEnabled() {
 		if st := m.a.OAuthStatus(); st.Err != nil {
-			hint = "Last error: " + st.Err.Error() + " · open Diagnostics for details"
+			hint = "Last error: " + st.Err.Error() + " · enter retry · ←→ switch to estimate · Diagnostics for details"
 		}
 	}
 	b.WriteString("\n" + dim.Width(labelW+valueW+2).Render(hint) + "\n\n")

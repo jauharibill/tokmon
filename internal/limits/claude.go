@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jauharibill/tokmon/internal/agg"
@@ -124,6 +125,37 @@ type OAuthResult struct {
 	Steps  []Step
 	Err    error
 	At     time.Time
+	// NeedsUser is set when the keychain or credentials step failed: retrying
+	// on a timer would only pop the macOS prompt again, so callers wait for
+	// the user to retry from the menu or diagnostics.
+	NeedsUser bool
+}
+
+// The access token is kept in memory (never on disk) so the keychain is read
+// once, not every minute. It is dropped when it expires or the endpoint
+// rejects it.
+var (
+	tokMu    sync.Mutex
+	tokCache claudeCreds
+)
+
+func cachedCreds() (claudeCreds, bool) {
+	tokMu.Lock()
+	defer tokMu.Unlock()
+	c := tokCache
+	if c.OAuth.AccessToken == "" {
+		return c, false
+	}
+	if c.OAuth.ExpiresAt > 0 && time.Now().Add(time.Minute).After(time.UnixMilli(c.OAuth.ExpiresAt)) {
+		return c, false
+	}
+	return c, true
+}
+
+func setCreds(c claudeCreds) {
+	tokMu.Lock()
+	tokCache = c
+	tokMu.Unlock()
 }
 
 func (r *OAuthResult) step(name string, ok bool, detail string) {
@@ -145,11 +177,13 @@ type claudeCreds struct {
 	} `json:"claudeAiOauth"`
 }
 
-// ClaudeOAuth fetches exact utilisation windows step by step. macOS may ask
-// once to allow `security` to read the Claude Code item ("Always Allow").
-func ClaudeOAuth(ctx context.Context) OAuthResult {
-	r := OAuthResult{At: time.Now()}
-
+// readKeychain reads and validates the Claude Code credentials. On failure
+// it returns r with the failed step recorded.
+func readKeychain(ctx context.Context, r *OAuthResult) (claudeCreds, *OAuthResult) {
+	fail := func(name, detail string) (claudeCreds, *OAuthResult) {
+		x := r.fail(name, detail)
+		return claudeCreds{}, &x
+	}
 	kctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(kctx, "security", "find-generic-password", "-s", keychainItem, "-w")
@@ -158,7 +192,7 @@ func ClaudeOAuth(ctx context.Context) OAuthResult {
 	out, err := cmd.Output()
 	switch {
 	case kctx.Err() != nil:
-		return r.fail("keychain", "no answer to the macOS keychain prompt within 60s")
+		return fail("keychain", "no answer to the macOS keychain prompt within 60s")
 	case err != nil:
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
@@ -167,13 +201,13 @@ func ClaudeOAuth(ctx context.Context) OAuthResult {
 		if strings.Contains(msg, "could not be found") {
 			msg = "item \"" + keychainItem + "\" not found — is Claude Code logged in with a Claude subscription (/login)?"
 		}
-		return r.fail("keychain", msg)
+		return fail("keychain", msg)
 	}
 	r.step("keychain", true, "item \""+keychainItem+"\" read")
 
 	var c claudeCreds
 	if json.Unmarshal(bytes.TrimSpace(out), &c) != nil || c.OAuth.AccessToken == "" {
-		return r.fail("credentials", "item has no claudeAiOauth.accessToken (API-key login instead of subscription?)")
+		return fail("credentials", "item has no claudeAiOauth.accessToken (API-key login instead of subscription?)")
 	}
 	detail := fmt.Sprintf("access token present (%d chars)", len(c.OAuth.AccessToken))
 	if c.OAuth.SubscriptionType != "" {
@@ -182,12 +216,33 @@ func ClaudeOAuth(ctx context.Context) OAuthResult {
 	if c.OAuth.ExpiresAt > 0 {
 		exp := time.UnixMilli(c.OAuth.ExpiresAt)
 		if time.Now().After(exp) {
-			return r.fail("credentials", "access token expired at "+exp.Local().Format("02 Jan 15:04")+
+			return fail("credentials", "access token expired at "+exp.Local().Format("02 Jan 15:04")+
 				" — send any prompt in Claude Code so it refreshes the token, then retry")
 		}
 		detail += ", expires " + exp.Local().Format("02 Jan 15:04")
 	}
 	r.step("credentials", true, detail)
+
+	return c, nil
+}
+
+// ClaudeOAuth fetches exact utilisation windows step by step. macOS may ask
+// once to allow `security` to read the Claude Code item ("Always Allow").
+func ClaudeOAuth(ctx context.Context) OAuthResult {
+	r := OAuthResult{At: time.Now()}
+
+	c, ok := cachedCreds()
+	if ok {
+		r.step("keychain", true, "token cached in memory from an earlier read")
+	} else {
+		var fail *OAuthResult
+		c, fail = readKeychain(ctx, &r)
+		if fail != nil {
+			fail.NeedsUser = true
+			return *fail
+		}
+		setCreds(c)
+	}
 
 	hctx, hcancel := context.WithTimeout(ctx, 15*time.Second)
 	defer hcancel()
@@ -214,6 +269,7 @@ func ClaudeOAuth(ctx context.Context) OAuthResult {
 			msg += " " + e.Error.Type + ": " + e.Error.Message
 		}
 		if resp.StatusCode == 401 {
+			setCreds(claudeCreds{}) // re-read the keychain next time
 			msg += " (token rejected — send a prompt in Claude Code to refresh it, then retry)"
 		}
 		return r.fail("usage endpoint", msg)
