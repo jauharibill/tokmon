@@ -311,7 +311,13 @@ func readKeychain(ctx context.Context, r *OAuthResult) (claudeCreds, *OAuthResul
 	files = append(files, credSource{file: filepath.Join(home, ".claude", ".credentials.json")})
 
 	// The default lookup first; only search further when it is not usable.
-	cands := []credSource{{service: keychainItem}}
+	// Claude Code writes the item under the login user's account; a bare
+	// service lookup can return a stale item from another account instead.
+	var cands []credSource
+	if u := os.Getenv("USER"); u != "" {
+		cands = append(cands, credSource{service: keychainItem, account: u})
+	}
+	cands = append(cands, credSource{service: keychainItem})
 	var best claudeCreds
 	var bestSrc credSource
 	var notes []string
