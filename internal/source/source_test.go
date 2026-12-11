@@ -2,6 +2,8 @@ package source_test
 
 import (
 	"math"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/jauharibill/tokmon/internal/model"
@@ -120,4 +122,46 @@ func TestLimitAsOf(t *testing.T) {
 		t.Fatalf("live window changed: %v", got.UsedPct)
 	}
 	_ = model.LimitStatus{}
+}
+
+func TestOpencodeBothSchemas(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("sqlite3 not installed")
+	}
+	db := filepath.Join(t.TempDir(), "opencode.db")
+	ddl := `
+CREATE TABLE message (id text primary key, session_id text, time_created integer, data text);
+CREATE TABLE session_v2 (id text primary key, directory text);
+CREATE TABLE session_message (id text primary key, session_id text, type text, time_created integer, data text);
+INSERT INTO session_v2 VALUES ('s1','/w/app');
+-- migrated: in both tables, must count once
+INSERT INTO message VALUES ('m1','s1',1000,'{"role":"assistant","providerID":"p","modelID":"old-name","tokens":{"input":10,"output":1,"reasoning":0,"cache":{"read":0,"write":0}}}');
+INSERT INTO session_message VALUES ('m1','s1','assistant',1000,'{"model":{"id":"gpt-5.4-mini","providerID":"openai"},"time":{"created":1000},"tokens":{"input":10,"output":1,"reasoning":0,"cache":{"read":0,"write":0}}}');
+-- legacy only
+INSERT INTO message VALUES ('m0','s1',500,'{"role":"assistant","providerID":"p","modelID":"gpt-5.4-mini","tokens":{"input":5,"output":1,"reasoning":0,"cache":{"read":0,"write":0}}}');
+-- new only, plus a non-assistant row and a row without usage
+INSERT INTO session_message VALUES ('m2','s1','assistant',2000,'{"model":{"id":"gpt-5.4-mini","providerID":"9router"},"time":{"created":2000},"tokens":{"input":100,"output":20,"reasoning":5,"cache":{"read":300,"write":0}}}');
+INSERT INTO session_message VALUES ('u1','s1','user',1500,'{}');
+INSERT INTO session_message VALUES ('m3','s1','assistant',2500,'{"model":{"id":"x","providerID":"y"},"time":{"created":2500}}');
+`
+	if out, err := exec.Command("sqlite3", db, ddl).CombinedOutput(); err != nil {
+		t.Fatalf("sqlite3: %v %s", err, out)
+	}
+	res, err := NewOpencode(t.TempDir()).Parse(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]model.UsageEvent{}
+	for _, e := range res.Events {
+		got[e.ID] = e
+	}
+	if len(got) != 3 {
+		t.Fatalf("want m0,m1,m2, got %d: %+v", len(got), res.Events)
+	}
+	if e := got["oc:m2"]; e.In != 100 || e.Out != 25 || e.CacheRead != 300 || e.Project != "/w/app" || e.Model != "gpt-5.4-mini" {
+		t.Fatalf("m2: %+v", e)
+	}
+	if got["oc:m1"].Model != "gpt-5.4-mini" { // new schema wins for migrated rows
+		t.Fatalf("m1: %+v", got["oc:m1"])
+	}
 }
