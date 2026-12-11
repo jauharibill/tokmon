@@ -250,6 +250,14 @@ func latestLimits(all []model.LimitStatus) []model.LimitStatus {
 	return out
 }
 
+// SetPrices swaps the price table and re-prices every event.
+func (s *Store) SetPrices(t *pricing.Table) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.prices = t
+	s.rebuild()
+}
+
 // Events returns the shared, read-only event slice.
 func (s *Store) Events() []model.UsageEvent {
 	s.mu.RLock()

@@ -59,4 +59,20 @@ func TestSnapshot(t *testing.T) {
 		}
 		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
 	}
+	// Menu, help and diagnostics (OAuth stays off: no keychain, no config write).
+	key := func(r rune) { m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}) }
+	key('1')
+	key('m')
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	fmt.Printf("=================== MENU ===================\n%s\n", m.View())
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	key('?')
+	fmt.Printf("=================== HELP ===================\n%s\n", m.View())
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	mm := m.(Model)
+	mm.overlay = overlayDiag
+	cmd := mm.runDiag()
+	m, _ = mm.Update(cmd())
+	fmt.Printf("=================== DIAG ===================\n%s\n", m.View())
 }

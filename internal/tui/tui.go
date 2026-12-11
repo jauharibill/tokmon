@@ -40,7 +40,8 @@ var ranges = []struct {
 var sortNames = []string{"time", "cost", "tokens"}
 
 type refreshedMsg struct {
-	limits []model.LimitStatus
+	limits   []model.LimitStatus
+	oauthErr error
 }
 type tickMsg time.Time
 
@@ -67,6 +68,17 @@ type Model struct {
 	stacked   bool // Charts tab: one stacked chart instead of a panel per provider
 	dayCur    int  // Charts tab: selected day, counted back from today
 	hourCur   int  // Charts tab: selected hour, counted back from now
+
+	overlay  overlayKind
+	menuIdx  int
+	editing  bool
+	numInput textinput.Model
+	diag     []app.Check
+	diagBusy bool
+	toast    string
+	toastBad bool
+	toastAt  time.Time
+	oauthErr error
 }
 
 // Run starts the dashboard.
@@ -79,9 +91,13 @@ func Run(a *app.App) error {
 	st.Header = st.Header.Bold(true).Foreground(lipgloss.Color("252")).BorderBottom(true).BorderStyle(lipgloss.NormalBorder()).BorderForeground(lipgloss.Color("240"))
 	st.Selected = st.Selected.Foreground(lipgloss.Color("#1A1A1A")).Background(accent).Bold(false)
 	t.SetStyles(st)
+	ni := textinput.New()
+	ni.Prompt = ""
+	ni.CharLimit = 10
+	ni.Width = 10
 	m := Model{
 		a: a, filter: ti, table: t, rangeIdx: 1, loading: true, firstLoad: true,
-		evs: a.Store.Events(), providers: []string{""},
+		evs: a.Store.Events(), providers: []string{""}, numInput: ni,
 	}
 	m.syncProviders()
 	_, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
@@ -91,8 +107,8 @@ func Run(a *app.App) error {
 func refreshCmd(a *app.App) tea.Cmd {
 	return func() tea.Msg {
 		a.Refresh()
-		lims, _ := a.Limits(context.Background(), time.Now())
-		return refreshedMsg{limits: lims}
+		lims, err := a.Limits(context.Background(), time.Now())
+		return refreshedMsg{limits: lims, oauthErr: err}
 	}
 }
 
@@ -144,15 +160,45 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.loading = true
 		return m, tea.Batch(refreshCmd(m.a), tick())
+	case pricesUpdatedMsg:
+		if msg.err != nil {
+			m.setToast("price update failed: "+msg.err.Error(), true)
+			return m, nil
+		}
+		m.a.ReloadPrices()
+		m.evs = m.a.Store.Events()
+		m.rebuildCalls()
+		m.setToast(fmt.Sprintf("prices updated: %d models, all calls re-priced", msg.n), false)
+		return m, nil
+	case diagMsg:
+		m.diag, m.diagBusy = msg.checks, false
+		return m, nil
 	case refreshedMsg:
 		m.loading, m.firstLoad = false, false
 		m.evs = m.a.Store.Events()
 		m.limits = msg.limits
+		if msg.oauthErr != nil && (m.oauthErr == nil || m.oauthErr.Error() != msg.oauthErr.Error()) {
+			m.setToast("Claude OAuth failed: "+msg.oauthErr.Error(), true)
+		}
+		m.oauthErr = msg.oauthErr
 		m.updated = time.Now()
 		m.syncProviders()
 		m.rebuildCalls()
 		return m, nil
 	case tea.KeyMsg:
+		if m.overlay != overlayNone {
+			return m.updateOverlay(msg)
+		}
+		if !m.filtering {
+			switch msg.String() {
+			case "m":
+				m.overlay = overlayMenu
+				return m, nil
+			case "?":
+				m.overlay = overlayHelp
+				return m, nil
+			}
+		}
 		if m.filtering {
 			switch msg.String() {
 			case "enter", "esc":
@@ -268,6 +314,9 @@ func (m Model) View() string {
 	header := m.viewHeader()
 	footer := m.viewFooter()
 	bodyH := m.h - lipgloss.Height(header) - lipgloss.Height(footer)
+	if m.overlay != overlayNone {
+		body = m.viewOverlay(bodyH)
+	}
 	body = lipgloss.NewStyle().Height(bodyH).MaxHeight(bodyH).MaxWidth(m.w).Render(body)
 	return lipgloss.JoinVertical(lipgloss.Left, header, body, footer)
 }
@@ -304,7 +353,7 @@ func (m Model) viewHeader() string {
 }
 
 func (m Model) viewFooter() string {
-	keys := "1-4/tab switch · r range · p provider · u refresh · q quit"
+	keys := "m menu · ? help · 1-4/tab switch · r range · p provider · u refresh · q quit"
 	if m.tab == tabCharts {
 		mode := "split"
 		if m.stacked {
@@ -314,6 +363,13 @@ func (m Model) viewFooter() string {
 	}
 	if m.tab == tabCalls {
 		keys = "↑↓ move · / filter · s sort:" + sortNames[m.sortBy] + " · enter detail · esc clear · " + keys
+	}
+	if m.toast != "" && time.Since(m.toastAt) < 8*time.Second {
+		st := okStyle
+		if m.toastBad {
+			st = badStyle
+		}
+		return "\n" + st.Render(format.Trunc("● "+m.toast, max(10, m.w)))
 	}
 	errs := m.a.Store.Errs()
 	if len(errs) > 0 {
@@ -408,8 +464,8 @@ func (m Model) viewLimits(now time.Time) string {
 			}
 		} else {
 			hint := ""
-			if l.Source == "estimate" && l.Provider == "claude-code" && m.w >= 120 {
-				hint = dim.Render("  (% needs a config limit or --claude-oauth)")
+			if l.Source == "estimate" && l.Provider == "claude-code" && m.w >= 120 && !m.a.OAuthEnabled() {
+				hint = dim.Render("  (for a %: m → Claude limits or Claude 5h budget)")
 			}
 			if reset != "" {
 				reset += "  "
@@ -417,6 +473,18 @@ func (m Model) viewLimits(now time.Time) string {
 			fmt.Fprintf(&b, "  %s %s  %s%s%s%s", name, l.Note, reset, src, extra, hint)
 		}
 		b.WriteString("\n")
+	}
+	if m.a.OAuthEnabled() {
+		st := m.a.OAuthStatus()
+		switch {
+		case st.At.IsZero():
+			b.WriteString("  " + warnStyle.Render("Claude OAuth: checking… (macOS may ask to allow keychain access)") + "\n")
+		case st.Err != nil:
+			b.WriteString("  " + badStyle.Render(format.Trunc("✗ Claude OAuth failed: "+st.Err.Error(), max(20, m.w-40))) +
+				dim.Render("  → showing estimate · m → Diagnostics") + "\n")
+		default:
+			b.WriteString("  " + okStyle.Render("✓ Claude OAuth") + dim.Render(" exact limits · updated "+st.At.Format("15:04:05")) + "\n")
+		}
 	}
 	return b.String()
 }

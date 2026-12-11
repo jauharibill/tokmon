@@ -23,6 +23,7 @@ Usage:
   tokmon                     interactive dashboard
   tokmon --once [--since 7d] [--provider codex]
   tokmon prices update       refresh the price table from LiteLLM
+  tokmon doctor              check data sources and the Claude OAuth chain step by step
 
 Sources: Claude Code (~/.claude/projects), Codex (~/.codex/sessions),
 opencode (~/.local/share/opencode/opencode.db, read-only).
@@ -39,6 +40,10 @@ func main() {
 		}
 		fmt.Printf("saved %d model prices to %s\n", n, pricing.CachePath())
 		return
+	}
+
+	if len(os.Args) >= 2 && os.Args[1] == "doctor" {
+		os.Exit(doctor())
 	}
 
 	fs := flag.NewFlagSet("tokmon", flag.ExitOnError)
@@ -71,8 +76,12 @@ func main() {
 		os.Exit(2)
 	}
 	a.Refresh()
-	lims, _ := a.Limits(context.Background(), now)
+	lims, oerr := a.Limits(context.Background(), now)
 	report.Once(os.Stdout, a.Store.Events(), lims, start, *provider, now)
+	if oerr != nil {
+		fmt.Fprintln(os.Stderr, "claude oauth failed (showing estimate):", oerr)
+		fmt.Fprintln(os.Stderr, "run `tokmon doctor` for the step-by-step check")
+	}
 	for _, e := range a.Store.Errs() {
 		fmt.Fprintln(os.Stderr, "warning:", e)
 	}
@@ -99,4 +108,26 @@ func parseSince(s string, now time.Time) (time.Time, error) {
 		return now.Add(-d), nil
 	}
 	return time.Time{}, fmt.Errorf("bad --since %q (use 24h, 7d, today, month, all or YYYY-MM-DD)", s)
+}
+
+func doctor() int {
+	a := app.New(app.Options{})
+	a.Store.Load()
+	a.Refresh()
+	fmt.Println("tokmon doctor (the access token is never printed)")
+	group, failed := "", 0
+	for _, c := range a.Diagnose(context.Background(), true) {
+		if c.Group != group {
+			group = c.Group
+			fmt.Printf("\n%s\n", strings.ToUpper(group))
+		}
+		fmt.Printf("  %s %-18s %s\n", app.Mark(c.State), c.Name, c.Detail)
+		if c.State == "fail" {
+			failed++
+		}
+	}
+	if failed > 0 {
+		return 1
+	}
+	return 0
 }

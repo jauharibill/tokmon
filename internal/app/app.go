@@ -18,7 +18,7 @@ import (
 
 // Options are command-line settings.
 type Options struct {
-	ClaudeOAuth bool
+	ClaudeOAuth bool // --claude-oauth; also enabled by "claude_oauth": true in config
 	NoCache     bool
 }
 
@@ -29,10 +29,8 @@ type App struct {
 	Cfg    limits.Config
 	Opts   Options
 
-	mu        sync.Mutex
-	oauth     []model.LimitStatus
-	oauthErr  error
-	oauthTime time.Time
+	mu    sync.Mutex
+	oauth limits.OAuthResult
 }
 
 // ConfigPath is ~/.config/tokmon/config.json.
@@ -56,10 +54,53 @@ func New(opts Options) *App {
 	if b, err := os.ReadFile(ConfigPath()); err == nil {
 		_ = json.Unmarshal(b, &a.Cfg)
 	}
+	if a.Cfg.ClaudeOAuth {
+		a.Opts.ClaudeOAuth = true
+	}
 	return a
 }
 
-// Refresh loads the cache (first call), re-parses changed logs, saves.
+// SaveConfig writes the current config to ConfigPath.
+func (a *App) SaveConfig() error {
+	b, _ := json.MarshalIndent(a.Cfg, "", "  ")
+	if err := os.MkdirAll(filepath.Dir(ConfigPath()), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(ConfigPath(), append(b, '\n'), 0o644)
+}
+
+// SetClaudeOAuth switches exact Claude limits on/off, persists the choice,
+// and forces a fresh fetch on the next Limits call.
+func (a *App) SetClaudeOAuth(on bool) error {
+	a.mu.Lock()
+	a.Opts.ClaudeOAuth = on
+	a.oauth = limits.OAuthResult{}
+	a.mu.Unlock()
+	a.Cfg.ClaudeOAuth = on
+	return a.SaveConfig()
+}
+
+// OAuthEnabled reports whether exact Claude limits are requested.
+func (a *App) OAuthEnabled() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.Opts.ClaudeOAuth
+}
+
+// OAuthStatus is the last OAuth fetch (zero value when none ran yet).
+func (a *App) OAuthStatus() limits.OAuthResult {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.oauth
+}
+
+// ReloadPrices re-reads the price table (after `prices update`).
+func (a *App) ReloadPrices() {
+	a.Prices = pricing.Load()
+	a.Store.SetPrices(a.Prices)
+}
+
+// Refresh re-parses changed logs and saves the cache.
 func (a *App) Refresh() bool {
 	changed := a.Store.Refresh()
 	if changed {
@@ -68,26 +109,24 @@ func (a *App) Refresh() bool {
 	return changed
 }
 
-// Limits merges log-recorded limits (Codex), Claude exact or estimated.
+// Limits merges log-recorded limits (Codex) with Claude exact (OAuth, at
+// most once a minute) or estimated limits. err is the OAuth failure, if any.
 func (a *App) Limits(ctx context.Context, now time.Time) ([]model.LimitStatus, error) {
 	out := append([]model.LimitStatus(nil), a.Store.Limits()...)
-	var oerr error
-	if a.Opts.ClaudeOAuth {
+	if a.OAuthEnabled() {
 		a.mu.Lock()
-		if time.Since(a.oauthTime) > 60*time.Second {
-			a.oauth, a.oauthErr = limits.ClaudeOAuth(ctx)
-			a.oauthTime = time.Now()
+		if a.oauth.At.IsZero() || time.Since(a.oauth.At) > 60*time.Second {
+			a.mu.Unlock()
+			r := limits.ClaudeOAuth(ctx) // may wait on a keychain prompt; not under the lock
+			a.mu.Lock()
+			a.oauth = r
 		}
-		exact, err := a.oauth, a.oauthErr
+		r := a.oauth
 		a.mu.Unlock()
-		if err == nil && len(exact) > 0 {
-			return append(out, exact...), nil
+		if r.Err == nil {
+			return append(out, r.Limits...), nil
 		}
-		oerr = err
+		return append(out, limits.ClaudeEstimate(a.Store.Events(), now, a.Cfg)), r.Err
 	}
-	est := limits.ClaudeEstimate(a.Store.Events(), now, a.Cfg)
-	if oerr != nil {
-		est.Note += " (oauth: " + oerr.Error() + ")"
-	}
-	return append(out, est), oerr
+	return append(out, limits.ClaudeEstimate(a.Store.Events(), now, a.Cfg)), nil
 }

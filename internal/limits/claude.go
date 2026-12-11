@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os/exec"
 	"sort"
@@ -60,6 +61,7 @@ func subscriptionCall(e model.UsageEvent) bool {
 type Config struct {
 	ClaudeBlockTokenLimit int64   `json:"claude_block_token_limit"`
 	ClaudeBlockCostLimit  float64 `json:"claude_block_cost_limit"`
+	ClaudeOAuth           bool    `json:"claude_oauth"` // read exact limits via OAuth
 }
 
 // ClaudeEstimate turns the active block into a LimitStatus.
@@ -108,47 +110,135 @@ const (
 	keychainItem  = "Claude Code-credentials"
 )
 
-func keychainToken(ctx context.Context) (string, error) {
-	out, err := exec.CommandContext(ctx, "security", "find-generic-password", "-s", keychainItem, "-w").Output()
-	if err != nil {
-		return "", errors.New("keychain: Claude Code credentials not found")
-	}
-	var c struct {
-		OAuth struct {
-			AccessToken string `json:"accessToken"`
-		} `json:"claudeAiOauth"`
-	}
-	if json.Unmarshal(bytes.TrimSpace(out), &c) != nil || c.OAuth.AccessToken == "" {
-		return "", errors.New("keychain: unexpected credential format")
-	}
-	return c.OAuth.AccessToken, nil
+// Step is one diagnostic step of the OAuth fetch. Details never contain the
+// token itself.
+type Step struct {
+	Name   string
+	OK     bool
+	Detail string
 }
 
-// ClaudeOAuth fetches exact utilisation windows. Never returns the token.
-func ClaudeOAuth(ctx context.Context) ([]model.LimitStatus, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+// OAuthResult is the outcome of one OAuth fetch.
+type OAuthResult struct {
+	Limits []model.LimitStatus
+	Steps  []Step
+	Err    error
+	At     time.Time
+}
+
+func (r *OAuthResult) step(name string, ok bool, detail string) {
+	r.Steps = append(r.Steps, Step{name, ok, detail})
+}
+
+func (r *OAuthResult) fail(name, detail string) OAuthResult {
+	r.step(name, false, detail)
+	r.Err = errors.New(name + ": " + detail)
+	return *r
+}
+
+type claudeCreds struct {
+	OAuth struct {
+		AccessToken      string   `json:"accessToken"`
+		ExpiresAt        int64    `json:"expiresAt"` // unix ms
+		Scopes           []string `json:"scopes"`
+		SubscriptionType string   `json:"subscriptionType"`
+	} `json:"claudeAiOauth"`
+}
+
+// ClaudeOAuth fetches exact utilisation windows step by step. macOS may ask
+// once to allow `security` to read the Claude Code item ("Always Allow").
+func ClaudeOAuth(ctx context.Context) OAuthResult {
+	r := OAuthResult{At: time.Now()}
+
+	kctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	tok, err := keychainToken(ctx)
-	if err != nil {
-		return nil, err
+	cmd := exec.CommandContext(kctx, "security", "find-generic-password", "-s", keychainItem, "-w")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	switch {
+	case kctx.Err() != nil:
+		return r.fail("keychain", "no answer to the macOS keychain prompt within 60s")
+	case err != nil:
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		if strings.Contains(msg, "could not be found") {
+			msg = "item \"" + keychainItem + "\" not found — is Claude Code logged in with a Claude subscription (/login)?"
+		}
+		return r.fail("keychain", msg)
 	}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, oauthUsageURL, nil)
-	req.Header.Set("Authorization", "Bearer "+tok)
+	r.step("keychain", true, "item \""+keychainItem+"\" read")
+
+	var c claudeCreds
+	if json.Unmarshal(bytes.TrimSpace(out), &c) != nil || c.OAuth.AccessToken == "" {
+		return r.fail("credentials", "item has no claudeAiOauth.accessToken (API-key login instead of subscription?)")
+	}
+	detail := fmt.Sprintf("access token present (%d chars)", len(c.OAuth.AccessToken))
+	if c.OAuth.SubscriptionType != "" {
+		detail += ", plan " + c.OAuth.SubscriptionType
+	}
+	if c.OAuth.ExpiresAt > 0 {
+		exp := time.UnixMilli(c.OAuth.ExpiresAt)
+		if time.Now().After(exp) {
+			return r.fail("credentials", "access token expired at "+exp.Local().Format("02 Jan 15:04")+
+				" — send any prompt in Claude Code so it refreshes the token, then retry")
+		}
+		detail += ", expires " + exp.Local().Format("02 Jan 15:04")
+	}
+	r.step("credentials", true, detail)
+
+	hctx, hcancel := context.WithTimeout(ctx, 15*time.Second)
+	defer hcancel()
+	req, _ := http.NewRequestWithContext(hctx, http.MethodGet, oauthUsageURL, nil)
+	req.Header.Set("Authorization", "Bearer "+c.OAuth.AccessToken)
 	req.Header.Set("anthropic-beta", oauthBeta)
+	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "tokmon")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("oauth usage: request failed")
+		return r.fail("usage endpoint", "request failed: "+strings.ReplaceAll(err.Error(), c.OAuth.AccessToken, "<token>"))
 	}
 	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("oauth usage: HTTP %d", resp.StatusCode)
+		msg := fmt.Sprintf("HTTP %d", resp.StatusCode)
+		var e struct {
+			Error struct {
+				Type    string `json:"type"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if json.Unmarshal(body, &e) == nil && e.Error.Message != "" {
+			msg += " " + e.Error.Type + ": " + e.Error.Message
+		}
+		if resp.StatusCode == 401 {
+			msg += " (token rejected — send a prompt in Claude Code to refresh it, then retry)"
+		}
+		return r.fail("usage endpoint", msg)
 	}
+	r.step("usage endpoint", true, "HTTP 200 from "+oauthUsageURL)
+
 	var raw map[string]json.RawMessage
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
-		return nil, fmt.Errorf("oauth usage: bad JSON")
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return r.fail("response", "not a JSON object")
 	}
-	return parseOAuthUsage(raw, time.Now()), nil
+	r.Limits = parseOAuthUsage(raw, r.At)
+	if len(r.Limits) == 0 {
+		keys := make([]string, 0, len(raw))
+		for k := range raw {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		return r.fail("response", "no {utilization, resets_at} windows found; top-level keys: "+strings.Join(keys, ", "))
+	}
+	var ws []string
+	for _, l := range r.Limits {
+		ws = append(ws, fmt.Sprintf("%s %.0f%%", l.Window, l.UsedPct))
+	}
+	r.step("response", true, strings.Join(ws, ", "))
+	return r
 }
 
 func parseOAuthUsage(raw map[string]json.RawMessage, now time.Time) []model.LimitStatus {

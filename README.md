@@ -41,6 +41,18 @@ scale; idle providers collapse to one line), **Breakdown** (by model and by
 project). Data refreshes every 5 seconds; only changed files are re-parsed, and the
 cache lives at `~/Library/Caches/tokmon/state.gob`.
 
+
+### Menu and diagnostics
+
+Press `m` in the dashboard for the menu: range, provider, Claude limits
+(estimate ↔ exact via OAuth), the Claude 5h budget, chart view, refresh, price
+update and **Diagnostics**. Press `?` for every keyboard shortcut. Settings
+changed in the menu are saved to `~/.config/tokmon/config.json`.
+
+`tokmon doctor` runs the same checks in the terminal, including the Claude OAuth
+chain step by step (keychain → token → usage endpoint → response). The access
+token is never printed.
+
 ## How to read the numbers
 
 - **Cost = API-equivalent cost** (list price × tokens). On subscription plans (Claude

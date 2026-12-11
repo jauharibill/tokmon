@@ -1,0 +1,104 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+
+	"github.com/jauharibill/tokmon/internal/limits"
+	"github.com/jauharibill/tokmon/internal/store"
+)
+
+// Check is one line of `tokmon doctor`.
+type Check struct {
+	Group  string
+	Name   string
+	State  string // "ok", "warn", "fail", "off"
+	Detail string
+}
+
+// Diagnose inspects every data source and, when enabled or forced, the
+// Claude OAuth chain. It never returns secrets.
+func (a *App) Diagnose(ctx context.Context, forceOAuth bool) []Check {
+	home, _ := os.UserHomeDir()
+	var cs []Check
+	add := func(g, n, st, d string) { cs = append(cs, Check{g, n, st, d}) }
+
+	count := func(dir string) (int, error) {
+		n := 0
+		err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !d.IsDir() && filepath.Ext(p) == ".jsonl" {
+				n++
+			}
+			return nil
+		})
+		return n, err
+	}
+	for _, s := range []struct{ name, dir string }{
+		{"Claude Code logs", filepath.Join(home, ".claude", "projects")},
+		{"Codex logs", filepath.Join(home, ".codex", "sessions")},
+	} {
+		if n, err := count(s.dir); err != nil {
+			add("sources", s.name, "warn", s.dir+" not found")
+		} else {
+			add("sources", s.name, "ok", fmt.Sprintf("%d files in %s", n, s.dir))
+		}
+	}
+	db := filepath.Join(home, ".local", "share", "opencode", "opencode.db")
+	if _, err := os.Stat(db); err != nil {
+		add("sources", "opencode", "warn", db+" not found")
+	} else if _, err := exec.LookPath("sqlite3"); err != nil {
+		add("sources", "opencode", "fail", "sqlite3 CLI not on PATH")
+	} else {
+		add("sources", "opencode", "ok", db)
+	}
+	for _, e := range a.Store.Errs() {
+		add("sources", "read error", "warn", e.Error())
+	}
+
+	add("data", "events", "ok", fmt.Sprintf("%d calls loaded", len(a.Store.Events())))
+	add("data", "prices", "ok", a.Prices.Source)
+	add("data", "cache", "ok", store.DefaultCachePath())
+	if _, err := os.Stat(ConfigPath()); err == nil {
+		add("data", "config", "ok", fmt.Sprintf("%s (claude_oauth=%v, claude_block_cost_limit=%v)", ConfigPath(), a.Cfg.ClaudeOAuth, a.Cfg.ClaudeBlockCostLimit))
+	} else {
+		add("data", "config", "off", ConfigPath()+" (not created yet; defaults in use)")
+	}
+
+	if !a.OAuthEnabled() && !forceOAuth {
+		add("claude oauth", "exact limits", "off", "disabled — enable in the menu (m) or run with --claude-oauth")
+		return cs
+	}
+	r := limits.ClaudeOAuth(ctx)
+	for _, s := range r.Steps {
+		st := "ok"
+		if !s.OK {
+			st = "fail"
+		}
+		add("claude oauth", s.Name, st, s.Detail)
+	}
+	if a.OAuthEnabled() {
+		a.mu.Lock()
+		a.oauth = r // reuse this fetch for the dashboard
+		a.mu.Unlock()
+	}
+	return cs
+}
+
+// Mark renders a check state as a symbol.
+func Mark(state string) string {
+	switch state {
+	case "ok":
+		return "✓"
+	case "warn":
+		return "!"
+	case "fail":
+		return "✗"
+	}
+	return "–"
+}
