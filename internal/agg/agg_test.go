@@ -40,3 +40,19 @@ func TestSeriesHourly(t *testing.T) {
 		t.Fatalf("hourly buckets wrong: %d %d", bs[22].TotalToken, bs[23].TotalToken)
 	}
 }
+
+func TestMerge(t *testing.T) {
+	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	evs := []model.UsageEvent{
+		{Time: now.AddDate(0, 0, -4), CostUSD: 1, Priced: true},
+		{Time: now.AddDate(0, 0, -1), CostUSD: 2, Priced: true},
+		{Time: now, CostUSD: 4, Priced: true},
+	}
+	bs := Merge(Series(evs, now, 24*time.Hour, 5), 2) // days -4 | -3,-2 | -1,0
+	if len(bs) != 3 || bs[0].TotalCost != 1 || bs[1].TotalCost != 0 || bs[2].TotalCost != 6 || bs[2].TotalCalls != 2 {
+		t.Fatalf("merge: %+v", bs)
+	}
+	if !bs[2].End.Equal(time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("end %v", bs[2].End)
+	}
+}

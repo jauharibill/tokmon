@@ -50,4 +50,13 @@ func TestSnapshot(t *testing.T) {
 			fmt.Printf("=================== TAB 3 stacked ===================\n%s\n", m.View())
 		}
 	}
+	// Every range on Overview and Charts: header range must match the charts.
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'v'}}) // back to split
+	for r := 0; r < len(ranges); r++ {
+		for _, tb := range []rune{'1', '3'} {
+			m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{tb}})
+			fmt.Printf("=================== RANGE %s TAB %c ===================\n%s\n", ranges[m.(Model).rangeIdx].name, tb, m.View())
+		}
+		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	}
 }

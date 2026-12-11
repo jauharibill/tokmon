@@ -100,6 +100,7 @@ func By(evs []model.UsageEvent, key func(model.UsageEvent) string) []Group {
 // Bucket is one time slot of a series, split per provider.
 type Bucket struct {
 	Start      time.Time
+	End        time.Time // exclusive
 	Cost       map[string]float64
 	Tokens     map[string]int64
 	TotalCost  float64
@@ -120,6 +121,7 @@ func Series(evs []model.UsageEvent, now time.Time, step time.Duration, n int) []
 	bs := make([]Bucket, n)
 	for i := range bs {
 		bs[i].Start = slotStart(start, step, i)
+		bs[i].End = slotStart(start, step, i+1)
 		bs[i].Cost = map[string]float64{}
 		bs[i].Tokens = map[string]int64{}
 		bs[i].Calls = map[string]int{}
@@ -212,3 +214,41 @@ func UnpricedModels(evs []model.UsageEvent) map[string]int {
 	}
 	return m
 }
+
+// Merge groups k consecutive buckets into one, aligned so the newest group
+// ends at the newest bucket (the oldest group may be partial).
+func Merge(bs []Bucket, k int) []Bucket {
+	if k <= 1 || len(bs) == 0 {
+		return bs
+	}
+	n := (len(bs) + k - 1) / k
+	out := make([]Bucket, n)
+	for i := range out {
+		out[i] = Bucket{Cost: map[string]float64{}, Tokens: map[string]int64{}, Calls: map[string]int{}}
+	}
+	for j, b := range bs {
+		o := &out[n-1-(len(bs)-1-j)/k]
+		if o.Start.IsZero() || b.Start.Before(o.Start) {
+			o.Start = b.Start
+		}
+		if b.End.After(o.End) {
+			o.End = b.End
+		}
+		for p, v := range b.Cost {
+			o.Cost[p] += v
+		}
+		for p, v := range b.Tokens {
+			o.Tokens[p] += v
+		}
+		for p, v := range b.Calls {
+			o.Calls[p] += v
+		}
+		o.TotalCost += b.TotalCost
+		o.TotalToken += b.TotalToken
+		o.TotalCalls += b.TotalCalls
+	}
+	return out
+}
+
+// DaysBetween counts calendar days from a to b (local dates of each).
+func DaysBetween(a, b time.Time) int { return daysBetween(a, b) }

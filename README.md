@@ -23,7 +23,9 @@ go build -o bin/tokmon ./cmd/tokmon      # or: go install ./cmd/tokmon
 ./bin/tokmon prices update               # refresh prices from LiteLLM
 ```
 
-Dashboard keys: `1-4`/`tab` switch tabs · `r` range (today/7d/30d/90d/all) · `p` provider ·
+Dashboard keys: `1-4`/`tab` switch tabs · `r` range (today/7d/30d/90d/all, shown top
+right and applied to every tab: Overview chart, Calls, Charts cost panel, Breakdown;
+`today` = cost per hour, `all` = from the first call, several days per bar if needed) · `p` provider ·
 `u` refresh · `q` quit. In **Calls**: `↑↓` move, `/` filter, `s` sort (time/cost/tokens),
 `enter` call details, `esc` clear. In **Charts**: `←/→` select a day, `[`/`]` select an
 hour, `t` back to now (the ▲ marker and the ▶ line show the exact cost, tokens and calls
