@@ -1,0 +1,45 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/charmbracelet/bubbles/table"
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/jauharibill/tokmon/internal/app"
+)
+
+// TestSnapshot renders every tab against the real logs on this machine.
+// Run with: TOKMON_SNAPSHOT=1 go test ./internal/tui -run Snapshot -v
+func TestSnapshot(t *testing.T) {
+	if os.Getenv("TOKMON_SNAPSHOT") == "" {
+		t.Skip("set TOKMON_SNAPSHOT=1")
+	}
+	w, h := 140, 46
+	if v, err := strconv.Atoi(os.Getenv("TOKMON_W")); err == nil {
+		w = v
+	}
+	if v, err := strconv.Atoi(os.Getenv("TOKMON_H")); err == nil {
+		h = v
+	}
+	a := app.New(app.Options{})
+	a.Store.Load()
+	a.Refresh()
+	lims, _ := a.Limits(context.Background(), time.Now())
+	var m tea.Model = Model{a: a, filter: textinput.New(), table: table.New(), rangeIdx: 1, providers: []string{""}}
+	m, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	m, _ = m.Update(refreshedMsg{limits: lims})
+	for i := 0; i < 4; i++ {
+		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{rune('1' + i)}})
+		if i == 1 {
+			m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		}
+		fmt.Printf("=================== TAB %d ===================\n%s\n", i+1, m.View())
+	}
+}

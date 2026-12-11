@@ -1,0 +1,69 @@
+# tokmon
+
+A terminal dashboard for AI token usage: cost per call, usage charts, and remaining
+usage limits. It reads the logs that AI tools write on this Mac. It needs no API key and
+sends nothing anywhere, except `tokmon prices update` (downloads prices from GitHub) and
+`--claude-oauth` (calls api.anthropic.com).
+
+| Source | Location | What is read |
+|---|---|---|
+| Claude Code | `~/.claude/projects/**/*.jsonl` (including subagents) | tokens per response, 5m/1h cache, fast mode, advisor-tool sub-calls |
+| Codex CLI | `~/.codex/sessions/**/*.jsonl` | `token_usage_record` per response (falls back to `token_count`), **5h/weekly limits** |
+| opencode | `~/.local/share/opencode/opencode.db` | assistant messages (via `sqlite3 -readonly`) |
+
+Gemini CLI is not included: its chat logs on this machine contain no token data.
+
+## Usage
+
+```bash
+go build -o bin/tokmon ./cmd/tokmon      # or: go install ./cmd/tokmon
+./bin/tokmon                             # interactive dashboard
+./bin/tokmon --once --since 7d           # text summary (good for cron/statusline)
+./bin/tokmon --once --since month --provider codex
+./bin/tokmon prices update               # refresh prices from LiteLLM
+```
+
+Dashboard keys: `1-4`/`tab` switch tabs · `r` range (today/7d/30d/90d/all) · `p` provider ·
+`u` refresh · `q` quit. In **Calls**: `↑↓` move, `/` filter, `s` sort (time/cost/tokens),
+`enter` call details, `esc` clear.
+
+Tabs: **Overview** (cost cards, limit gauges, daily cost chart), **Calls** (table of every
+call), **Charts** (tokens per hour over 24h, cost per day), **Breakdown** (by model and by
+project). Data refreshes every 5 seconds; only changed files are re-parsed, and the
+cache lives at `~/Library/Caches/tokmon/state.gob`.
+
+## How to read the numbers
+
+- **Cost = API-equivalent cost** (list price × tokens). On subscription plans (Claude
+  Max/Pro, ChatGPT Plus) this is *not* what you are billed. It shows what the usage is
+  worth.
+- Prices come from LiteLLM (embedded copy, `internal/pricing/prices.json`). Claude prices
+  were checked against Anthropic's table (Opus 5.5 $4/$20, cache read $0.20, 5m write
+  1.25×, 1h write 2×, fast mode 2×).
+- A model missing from the table (for example router aliases `frontier`, `round-robin`) is
+  shown as `?` and **excluded** from totals; `--once` lists them. `*-free`/`:free` models =
+  $0. For opencode, the cost the tool reports itself is used when it is > 0.
+- Token semantics: Claude/opencode `input` excludes cache; for Codex/OpenAI
+  `cached_input_tokens` is part of `input_tokens` and reasoning is part of `output`. tokmon
+  normalizes all of these into disjoint fields, so nothing is double counted.
+
+## Limits
+
+- **Codex**: exact, taken from the latest `rate_limits` in the logs (5h and weekly window +
+  reset time). If the window has reset since the last log, it shows "no data since …"
+  (unknown, not 0%). Sessions through a proxy (9router) do not record limits.
+- **Claude**: by default an *estimate*. The current 5-hour block (starting at the hour of
+  the first call after the previous block ended) with its tokens and cost. Only native
+  `claude-*` models count; router traffic (`cc/…`, `round-robin`, GPT) is ignored. For a
+  percentage, set a limit in `~/.config/tokmon/config.json` (see `config.example.json`).
+- `--claude-oauth` (**experimental, untested**): reads the Claude Code OAuth token from
+  the Keychain at runtime (never printed or stored) and calls
+  `api.anthropic.com/api/oauth/usage`. That endpoint is not documented; if it fails,
+  tokmon falls back to the estimate.
+
+## Development
+
+```bash
+go test ./...
+TOKMON_SNAPSHOT=1 go test ./internal/tui -run Snapshot -v   # render every tab against real logs
+```
