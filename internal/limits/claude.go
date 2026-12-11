@@ -9,7 +9,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -177,8 +180,121 @@ type claudeCreds struct {
 	} `json:"claudeAiOauth"`
 }
 
-// readKeychain reads and validates the Claude Code credentials. On failure
-// it returns r with the failed step recorded.
+// credSource is one place Claude Code may keep its OAuth credentials.
+type credSource struct {
+	service, account string // keychain item
+	file             string // or a JSON file
+}
+
+func (c credSource) String() string {
+	if c.file != "" {
+		return c.file
+	}
+	if c.account != "" {
+		return fmt.Sprintf("keychain %q (account %s)", c.service, c.account)
+	}
+	return fmt.Sprintf("keychain %q", c.service)
+}
+
+var (
+	dumpAttr = regexp.MustCompile(`^\s*"(svce|acct)"<blob>=(?:"(.*)"|0x[0-9A-Fa-f]+\s+"(.*)")\s*$`)
+)
+
+// keychainItems lists Claude Code credential items by their attributes only
+// (`security dump-keychain` without -d never prints secrets).
+func keychainItems(ctx context.Context) []credSource {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "security", "dump-keychain").Output()
+	if err != nil {
+		return nil
+	}
+	return parseDump(string(out))
+}
+
+// parseDump picks Claude Code credential items out of dump-keychain output.
+func parseDump(out string) []credSource {
+	var res []credSource
+	seen := map[credSource]bool{}
+	var cur credSource
+	flush := func() {
+		if strings.HasPrefix(cur.service, "Claude Code") && strings.Contains(cur.service, "credentials") && !seen[cur] {
+			seen[cur] = true
+			res = append(res, cur)
+		}
+		cur = credSource{}
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "keychain: ") {
+			flush()
+			continue
+		}
+		m := dumpAttr.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		v := m[2] + m[3]
+		if m[1] == "svce" {
+			cur.service = v
+		} else {
+			cur.account = v
+		}
+	}
+	flush()
+	return res
+}
+
+func readSource(ctx context.Context, src credSource) (claudeCreds, error) {
+	var raw []byte
+	if src.file != "" {
+		b, err := os.ReadFile(src.file)
+		if err != nil {
+			return claudeCreds{}, err
+		}
+		raw = b
+	} else {
+		args := []string{"find-generic-password", "-s", src.service}
+		if src.account != "" {
+			args = append(args, "-a", src.account)
+		}
+		cmd := exec.CommandContext(ctx, "security", append(args, "-w")...)
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if ctx.Err() != nil {
+			return claudeCreds{}, errors.New("no answer to the macOS keychain prompt within 60s")
+		}
+		if err != nil {
+			msg := strings.TrimSpace(stderr.String())
+			if msg == "" {
+				msg = err.Error()
+			}
+			return claudeCreds{}, errors.New(msg)
+		}
+		raw = out
+	}
+	var c claudeCreds
+	if json.Unmarshal(bytes.TrimSpace(raw), &c) != nil || c.OAuth.AccessToken == "" {
+		return claudeCreds{}, errors.New("no claudeAiOauth.accessToken")
+	}
+	return c, nil
+}
+
+func (c claudeCreds) expiry() time.Time {
+	if c.OAuth.ExpiresAt == 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(c.OAuth.ExpiresAt)
+}
+
+func (c claudeCreds) valid(now time.Time) bool {
+	e := c.expiry()
+	return e.IsZero() || now.Before(e)
+}
+
+// readKeychain finds Claude Code's current credentials. Claude Code may
+// leave an old item behind (another account, or a suffixed service name),
+// so every candidate is read and the valid one that expires last wins.
 func readKeychain(ctx context.Context, r *OAuthResult) (claudeCreds, *OAuthResult) {
 	fail := func(name, detail string) (claudeCreds, *OAuthResult) {
 		x := r.fail(name, detail)
@@ -186,44 +302,65 @@ func readKeychain(ctx context.Context, r *OAuthResult) (claudeCreds, *OAuthResul
 	}
 	kctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(kctx, "security", "find-generic-password", "-s", keychainItem, "-w")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	switch {
-	case kctx.Err() != nil:
-		return fail("keychain", "no answer to the macOS keychain prompt within 60s")
-	case err != nil:
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		if strings.Contains(msg, "could not be found") {
-			msg = "item \"" + keychainItem + "\" not found — is Claude Code logged in with a Claude subscription (/login)?"
-		}
-		return fail("keychain", msg)
-	}
-	r.step("keychain", true, "item \""+keychainItem+"\" read")
 
-	var c claudeCreds
-	if json.Unmarshal(bytes.TrimSpace(out), &c) != nil || c.OAuth.AccessToken == "" {
-		return fail("credentials", "item has no claudeAiOauth.accessToken (API-key login instead of subscription?)")
+	home, _ := os.UserHomeDir()
+	var files []credSource
+	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
+		files = append(files, credSource{file: filepath.Join(d, ".credentials.json")})
 	}
-	detail := fmt.Sprintf("access token present (%d chars)", len(c.OAuth.AccessToken))
-	if c.OAuth.SubscriptionType != "" {
-		detail += ", plan " + c.OAuth.SubscriptionType
-	}
-	if c.OAuth.ExpiresAt > 0 {
-		exp := time.UnixMilli(c.OAuth.ExpiresAt)
-		if time.Now().After(exp) {
-			return fail("credentials", "access token expired at "+exp.Local().Format("02 Jan 15:04")+
-				" — send any prompt in Claude Code so it refreshes the token, then retry")
+	files = append(files, credSource{file: filepath.Join(home, ".claude", ".credentials.json")})
+
+	// The default lookup first; only search further when it is not usable.
+	cands := []credSource{{service: keychainItem}}
+	var best claudeCreds
+	var bestSrc credSource
+	var notes []string
+	tried := map[string]bool{}
+	try := func(src credSource) {
+		if tried[src.String()] {
+			return
 		}
-		detail += ", expires " + exp.Local().Format("02 Jan 15:04")
+		tried[src.String()] = true
+		c, err := readSource(kctx, src)
+		switch {
+		case err != nil:
+			if src.file == "" || !errors.Is(err, os.ErrNotExist) {
+				notes = append(notes, src.String()+": "+err.Error())
+			}
+		case !c.valid(time.Now()):
+			notes = append(notes, src.String()+": expired "+c.expiry().Local().Format("02 Jan 15:04"))
+		case best.OAuth.AccessToken == "" || (!best.expiry().IsZero() && (c.expiry().IsZero() || c.expiry().After(best.expiry()))):
+			best, bestSrc = c, src
+		}
+	}
+	for _, src := range cands {
+		try(src)
+	}
+	if best.OAuth.AccessToken == "" {
+		for _, src := range append(keychainItems(kctx), files...) {
+			try(src)
+		}
+	}
+	if best.OAuth.AccessToken == "" {
+		if len(notes) == 0 {
+			notes = append(notes, "no Claude Code credentials in the keychain or ~/.claude/.credentials.json")
+		}
+		return fail("credentials", "no valid token found — "+strings.Join(notes, "; ")+
+			" · if Claude Code works, run /login in it once so it writes fresh credentials")
+	}
+	r.step("keychain", true, "using "+bestSrc.String())
+	if len(notes) > 0 {
+		r.step("other items", true, "skipped: "+strings.Join(notes, "; "))
+	}
+	detail := fmt.Sprintf("access token present (%d chars)", len(best.OAuth.AccessToken))
+	if best.OAuth.SubscriptionType != "" {
+		detail += ", plan " + best.OAuth.SubscriptionType
+	}
+	if e := best.expiry(); !e.IsZero() {
+		detail += ", expires " + e.Local().Format("02 Jan 15:04")
 	}
 	r.step("credentials", true, detail)
-
-	return c, nil
+	return best, nil
 }
 
 // ClaudeOAuth fetches exact utilisation windows step by step. macOS may ask

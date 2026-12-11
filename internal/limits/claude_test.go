@@ -39,3 +39,27 @@ func TestParseOAuthUsage(t *testing.T) {
 		t.Fatalf("parsed %+v", ls)
 	}
 }
+
+func TestParseDump(t *testing.T) {
+	out := `keychain: "/Users/x/Library/Keychains/login.keychain-db"
+version: 512
+class: "genp"
+attributes:
+    "acct"<blob>="old"
+    "svce"<blob>="Claude Code-credentials"
+keychain: "/Users/x/Library/Keychains/login.keychain-db"
+class: "genp"
+attributes:
+    "acct"<blob>="x"
+    "svce"<blob>=0x436C61756465  "Claude Code-credentials-1a2b3c4d"
+keychain: "/Users/x/Library/Keychains/login.keychain-db"
+class: "genp"
+attributes:
+    "acct"<blob>="x"
+    "svce"<blob>="Some Other App"
+`
+	got := parseDump(out)
+	if len(got) != 2 || got[0].account != "old" || got[1].service != "Claude Code-credentials-1a2b3c4d" || got[1].account != "x" {
+		t.Fatalf("parseDump: %+v", got)
+	}
+}
