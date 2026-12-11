@@ -65,6 +65,8 @@ type Model struct {
 	sortBy    int
 	detail    bool
 	stacked   bool // Charts tab: one stacked chart instead of a panel per provider
+	dayCur    int  // Charts tab: selected day, counted back from today
+	hourCur   int  // Charts tab: selected hour, counted back from now
 }
 
 // Run starts the dashboard.
@@ -175,13 +177,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.layoutTable()
 			return m, nil
 		case "tab", "right", "l":
-			if m.tab != tabCalls || msg.String() == "tab" {
+			if (m.tab != tabCalls && m.tab != tabCharts) || msg.String() == "tab" {
 				m.tab = (m.tab + 1) % 4
 				m.layoutTable()
 				return m, nil
 			}
 		case "shift+tab", "left", "h":
-			if m.tab != tabCalls || msg.String() == "shift+tab" {
+			if (m.tab != tabCalls && m.tab != tabCharts) || msg.String() == "shift+tab" {
 				m.tab = (m.tab + 3) % 4
 				m.layoutTable()
 				return m, nil
@@ -201,8 +203,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if m.tab == tabCharts && msg.String() == "v" {
-			m.stacked = !m.stacked
+		if m.tab == tabCharts {
+			switch msg.String() {
+			case "v":
+				m.stacked = !m.stacked
+			case "left", "h":
+				m.dayCur = min(m.dayCur+1, m.visibleDays()-1)
+			case "right", "l":
+				m.dayCur = max(m.dayCur-1, 0)
+			case "[":
+				m.hourCur = min(m.hourCur+1, 23)
+			case "]":
+				m.hourCur = max(m.hourCur-1, 0)
+			case "t":
+				m.dayCur, m.hourCur = 0, 0
+			}
 			return m, nil
 		}
 		if m.tab == tabCalls {
@@ -294,7 +309,7 @@ func (m Model) viewFooter() string {
 		if m.stacked {
 			mode = "stacked"
 		}
-		keys = "v view:" + mode + " · " + keys
+		keys = "←→ day · [ ] hour · t now · v view:" + mode + " · " + keys
 	}
 	if m.tab == tabCalls {
 		keys = "↑↓ move · / filter · s sort:" + sortNames[m.sortBy] + " · enter detail · esc clear · " + keys
@@ -350,11 +365,14 @@ func (m Model) viewOverview() string {
 	out += m.viewLimits(now) + "\n"
 
 	// Daily cost chart for the last N days that fit.
-	days := min(60, max(7, (m.w-12)/3))
+	plot := m.w - axisW - 2
+	days := min(60, max(7, (plot+1)/3))
 	bs := agg.Series(agg.Filter(m.evs, time.Time{}, prov), now, 24*time.Hour, days)
-	out += section.Render(fmt.Sprintf(" Daily cost — last %d days", days)) + "  " + legend(m.chartOrder()) + "\n"
-	chartH := max(4, m.h-lipgloss.Height(out)-6)
-	out += m.renderCostChart(bs, chartH, 2, 1)
+	out += section.Render(" Daily cost") + dim.Render(fmt.Sprintf("  Y: USD spent per day · X: date, last %d days", days)) + "   " + legend(m.chartOrder()) + "\n"
+	chartH := max(3, m.h-lipgloss.Height(out)-9)
+	spec := dayChart(bs, m.chartOrder(), chartH, 2, 1, -1)
+	out += strings.Join(spec.render(), "\n") + "\n"
+	out += strings.Repeat(" ", axisW) + daySummary(bs) + "\n"
 	return out
 }
 
@@ -412,45 +430,92 @@ func (m Model) chartOrder() []string {
 	return agg.Providers(m.evs)
 }
 
-func (m Model) renderCostChart(bs []agg.Bucket, height, colW, gap int) string {
+// ---------- chart helpers ----------
+
+func dayChart(bs []agg.Bucket, order []string, height, colW, gap, selected int) chartSpec {
 	cols := make([]map[string]float64, len(bs))
-	labels := make([]string, len(bs))
-	maxV := 0.0
 	for i, b := range bs {
 		cols[i] = b.Cost
-		maxV = max(maxV, b.TotalCost)
-		if step := max(1, 7/(colW+gap)); (len(bs)-1-i)%step == 0 {
-			labels[i] = b.Start.Format("02/01")
-		}
 	}
-	lines := stackedBars(cols, m.chartOrder(), height, colW, gap)
-	width := len(bs)*(colW+gap) - gap
-	var out strings.Builder
-	axisW := 8
-	for i, l := range lines {
-		lab := ""
-		switch i {
-		case 0:
-			lab = format.USD(maxV)
-		case len(lines) / 2:
-			lab = format.USD(maxV / 2)
-		}
-		out.WriteString(dim.Render(padLeft(lab, axisW-1)) + " " + l + "\n")
+	return chartSpec{
+		cols: cols, order: order, height: height, colW: colW, gap: gap,
+		yfmt: format.USDCompact, vfmt: format.USDCompact, selected: selected,
+		xlabels: labelEvery(len(bs), colW, gap, 6, func(i int) string { return bs[i].Start.Format("02 Jan") }),
 	}
-	out.WriteString(strings.Repeat(" ", axisW) + xLabels(labels, colW, gap, width) + "\n")
-	if n := len(bs); n > 0 {
-		out.WriteString(strings.Repeat(" ", axisW) + dim.Render("today ") + bold.Render(format.USD(bs[n-1].TotalCost)) +
-			dim.Render(" · avg/day ") + bold.Render(format.USD(avgCost(bs))) + "\n")
-	}
-	return out.String()
 }
 
-func avgCost(bs []agg.Bucket) float64 {
-	t := 0.0
-	for _, b := range bs {
-		t += b.TotalCost
+func hourChart(bs []agg.Bucket, order []string, height, colW, gap, selected int) chartSpec {
+	cols := make([]map[string]float64, len(bs))
+	for i, b := range bs {
+		cols[i] = map[string]float64{}
+		for p, v := range b.Tokens {
+			cols[i][p] = float64(v)
+		}
 	}
-	return t / float64(len(bs))
+	return chartSpec{
+		cols: cols, order: order, height: height, colW: colW, gap: gap,
+		yfmt: format.Compact, vfmt: format.Compact, selected: selected,
+		xlabels: labelEvery(len(bs), colW, gap, 5, func(i int) string { return bs[i].Start.Local().Format("15:04") }),
+	}
+}
+
+// daySummary is the one-line digest under a daily chart.
+func daySummary(bs []agg.Bucket) string {
+	if len(bs) == 0 {
+		return ""
+	}
+	total, peak := 0.0, 0
+	for i, b := range bs {
+		total += b.TotalCost
+		if b.TotalCost > bs[peak].TotalCost {
+			peak = i
+		}
+	}
+	s := dim.Render("today ") + bold.Render(format.USD(bs[len(bs)-1].TotalCost)) +
+		dim.Render(" · avg/day ") + bold.Render(format.USD(total/float64(len(bs)))) +
+		dim.Render(fmt.Sprintf(" · total %d days ", len(bs))) + bold.Render(format.USD(total))
+	if bs[peak].TotalCost > 0 {
+		s += dim.Render(" · peak ") + bold.Render(bs[peak].Start.Format("02 Jan")+" "+format.USD(bs[peak].TotalCost))
+	}
+	return s
+}
+
+func breakdown(costs map[string]float64, order []string) string {
+	var parts []string
+	for _, p := range order {
+		if v := costs[p]; v > 0 {
+			parts = append(parts, providerStyle(p).Render(p)+" "+format.USD(v))
+		}
+	}
+	if len(parts) < 2 {
+		return ""
+	}
+	return dim.Render(" (") + strings.Join(parts, dim.Render(", ")) + dim.Render(")")
+}
+
+// dayReadout explains the selected day in words.
+func dayReadout(b agg.Bucket, order []string, now time.Time) string {
+	d := b.Start.Format("Mon 02 Jan 2006")
+	if agg.DayStart(now).Equal(b.Start) {
+		d += " (today)"
+	}
+	return markerStyle.Render("▶ ") + bold.Render(d) + "  " + bold.Render(format.USD(b.TotalCost)) + breakdown(b.Cost, order) +
+		dim.Render(fmt.Sprintf(" · %s tokens · %d calls", format.Tokens(b.TotalToken), b.TotalCalls))
+}
+
+// hourReadout explains the selected hour in words.
+func hourReadout(b agg.Bucket, order []string) string {
+	st := b.Start.Local()
+	return markerStyle.Render("▶ ") + bold.Render(st.Format("15:04")+"–"+st.Add(59*time.Minute).Format("15:04")+" "+st.Format("Mon 02 Jan")) +
+		"  " + bold.Render(format.Tokens(b.TotalToken)+" tokens") + dim.Render(" · ") + format.USD(b.TotalCost) + breakdown(b.Cost, order) +
+		dim.Render(fmt.Sprintf(" · %d calls", b.TotalCalls))
+}
+
+func pick(n, cursor int) int {
+	if n == 0 {
+		return -1
+	}
+	return n - 1 - min(max(cursor, 0), n-1)
 }
 
 // ---------- Calls ----------
@@ -600,58 +665,37 @@ func (m Model) viewCharts() string {
 	return m.viewChartsStacked()
 }
 
-// chartDays is how many daily bars fit in avail columns for the current range.
-func (m Model) chartDays(avail int) (days, colW int) {
+// chartLayout sizes the hourly and daily charts for a plot area of plot
+// columns: hourly is always 24 bars, daily follows the selected range.
+func (m Model) chartLayout(plot int) (hourColW, days, dayColW int) {
+	hourColW = max(1, min(4, (plot+1)/24-1))
 	days = ranges[m.rangeIdx].days
 	if days == 0 {
 		days = 90
 	}
-	days = max(7, min(days, avail/2))
-	colW = 1
-	if days*3 <= avail {
-		colW = 2
-	}
-	return days, colW
+	days = max(7, min(days, (plot+1)/2))
+	dayColW = max(1, min(10, (plot+1)/days-1))
+	return
 }
 
-// barPanel renders one provider's series with its own y scale: height bar
-// rows plus an x-label row, every line padded to the same width.
-func barPanel(vals []float64, labels []string, p string, height, colW int, yfmt func(float64) string) []string {
-	const axisW = 8
-	cols := make([]map[string]float64, len(vals))
-	maxV := 0.0
-	for i, v := range vals {
-		cols[i] = map[string]float64{p: v}
-		maxV = max(maxV, v)
+// visibleDays is how many daily bars the current Charts view shows.
+func (m Model) visibleDays() int {
+	plot := m.w - axisW - 2
+	if !m.stacked {
+		plot = max(40, (m.w-3)/2) - axisW
 	}
-	bars := stackedBars(cols, []string{p}, height, colW, 1)
-	width := axisW + len(vals)*(colW+1) - 1
-	out := make([]string, 0, height+1)
-	for i, l := range bars {
-		lab := ""
-		switch {
-		case i == 0:
-			lab = yfmt(maxV)
-		case i == height/2 && height >= 5:
-			lab = yfmt(maxV / 2)
-		}
-		out = append(out, padRight(dim.Render(padLeft(lab, axisW-1))+" "+l, width))
-	}
-	out = append(out, padRight(strings.Repeat(" ", axisW)+xLabels(labels, colW, 1, len(vals)*(colW+1)-1), width))
-	return out
+	_, days, _ := m.chartLayout(plot)
+	return days
+}
+
+func (m Model) chartsHint() string {
+	return dim.Render("←→ select day · [ ] select hour · t back to now")
 }
 
 func (m Model) viewChartsSplit() string {
 	now := time.Now()
-	half := max(30, (m.w-4)/2)
-	plot := half - 8 // minus y-axis
-	hourColW := max(1, min(3, (plot+1)/24-1))
-	days := ranges[m.rangeIdx].days
-	if days == 0 {
-		days = 90
-	}
-	days = max(7, min(days, (plot+1)/2))
-	dayColW := max(1, min(4, (plot+1)/days-1))
+	half := max(40, (m.w-3)/2)
+	hourColW, days, dayColW := m.chartLayout(half - axisW)
 
 	// Providers with no usage in the window collapse to one line so the
 	// active ones get the height.
@@ -666,55 +710,45 @@ func (m Model) viewChartsSplit() string {
 	}
 
 	var out strings.Builder
-	out.WriteString(section.Render(" Per provider") + dim.Render(fmt.Sprintf("  left: tokens per hour (24h) · right: cost per day (%d days) · each panel has its own scale", days)) + "\n")
-	bodyH := m.h - 5 - len(idle)
-	per := 5
+	out.WriteString(section.Render(" Per provider") + dim.Render("  each panel has its own Y scale · ") + m.chartsHint() + "\n\n")
+	bodyH := m.h - 6 - len(idle)
+	per := 10
 	if len(active) > 0 {
-		per = max(5, bodyH/len(active))
+		per = max(10, bodyH/len(active))
 	}
-	chartH := max(2, per-3) // header + x labels + spacer
+	chartH := max(3, per-8) // header, titles, baseline, values, x labels, readout, spacer
 	for _, p := range active {
 		evs := agg.Filter(m.evs, time.Time{}, p)
 		hb := agg.Series(evs, now, time.Hour, 24)
 		db := agg.Series(evs, now, 24*time.Hour, days)
-
-		tv := make([]float64, len(hb))
-		tl := make([]string, len(hb))
+		hs, ds := pick(len(hb), m.hourCur), pick(len(db), m.dayCur)
 		var tok24 int64
-		hStep := max(1, (4+hourColW)/(hourColW+1)) // keep "15h" labels apart
-		for i, b := range hb {
-			tv[i] = float64(b.TotalToken)
+		for _, b := range hb {
 			tok24 += b.TotalToken
-			if (len(hb)-1-i)%max(hStep, 6) == 0 {
-				tl[i] = b.Start.Local().Format("15h")
-			}
 		}
-		cv := make([]float64, len(db))
-		cl := make([]string, len(db))
-		costN := 0.0
-		dStep := max(1, (6+dayColW)/(dayColW+1))
-		for i, b := range db {
-			cv[i] = b.TotalCost
-			costN += b.TotalCost
-			if (len(db)-1-i)%dStep == 0 {
-				cl[i] = b.Start.Format("02/01")
-			}
+		total := 0.0
+		for _, b := range db {
+			total += b.TotalCost
 		}
-		today := db[len(db)-1].TotalCost
-		calls := agg.Sum(agg.Filter(evs, agg.DayStart(now), "")).Calls
+		today := db[len(db)-1]
 		out.WriteString(providerStyle(p).Bold(true).Render(" ■ "+p) +
-			dim.Render("   24h ") + bold.Render(format.Tokens(tok24)+" tok") +
-			dim.Render(" · today ") + bold.Render(format.USD(today)) + dim.Render(fmt.Sprintf(" (%d calls)", calls)) +
-			dim.Render(fmt.Sprintf(" · %d days ", days)) + bold.Render(format.USD(costN)) + "\n")
+			dim.Render("   last 24h: ") + bold.Render(format.Tokens(tok24)+" tokens") +
+			dim.Render(" · today: ") + bold.Render(format.USD(today.TotalCost)) + dim.Render(fmt.Sprintf(" (%d calls)", today.TotalCalls)) +
+			dim.Render(fmt.Sprintf(" · last %d days: ", days)) + bold.Render(format.USD(total)) + "\n")
 
-		left := barPanel(tv, tl, p, chartH, hourColW, func(v float64) string { return format.Tokens(int64(v)) })
-		right := barPanel(cv, cl, p, chartH, dayColW, format.USD)
-		out.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, padRight(strings.Join(left, "\n"), half), "  ", strings.Join(right, "\n")) + "\n\n")
+		left := hourChart(hb, []string{p}, chartH, hourColW, 1, hs)
+		right := dayChart(db, []string{p}, chartH, dayColW, 1, ds)
+		lt := padRight(bold.Render("Tokens per hour")+dim.Render("  Y: tokens · X: hour, last 24h"), half)
+		rt := bold.Render("Cost per day") + dim.Render(fmt.Sprintf("  Y: USD · X: date, last %d days", days))
+		out.WriteString(" " + lt + "  " + rt + "\n")
+		out.WriteString(lipgloss.JoinHorizontal(lipgloss.Top,
+			padRight(strings.Join(left.render(), "\n"), half), "  ", strings.Join(right.render(), "\n")) + "\n")
+		out.WriteString(" " + padRight(hourReadout(hb[hs], []string{p}), half) + "  " + dayReadout(db[ds], []string{p}, now) + "\n\n")
 	}
 	for _, p := range idle {
 		last := ""
 		if evs := agg.Filter(m.evs, time.Time{}, p); len(evs) > 0 {
-			last = " · last call " + evs[len(evs)-1].Time.Local().Format("2006-01-02 15:04")
+			last = " · last call " + evs[len(evs)-1].Time.Local().Format("02 Jan 2006 15:04")
 		}
 		out.WriteString(providerStyle(p).Bold(true).Render(" ■ "+p) + dim.Render(fmt.Sprintf("   no usage in the last %d days%s", days, last)) + "\n")
 	}
@@ -723,47 +757,23 @@ func (m Model) viewChartsSplit() string {
 
 func (m Model) viewChartsStacked() string {
 	now := time.Now()
-	prov := m.provider()
-	evs := agg.Filter(m.evs, time.Time{}, prov)
+	evs := agg.Filter(m.evs, time.Time{}, m.provider())
 	order := m.chartOrder()
-	half := max(5, (m.h-12)/2)
+	hourColW, days, dayColW := m.chartLayout(m.w - axisW - 2)
+	chartH := max(3, (m.h-6-14)/2)
+
+	hb := agg.Series(evs, now, time.Hour, 24)
+	db := agg.Series(evs, now, 24*time.Hour, days)
+	hs, ds := pick(len(hb), m.hourCur), pick(len(db), m.dayCur)
 
 	var out strings.Builder
-	// Tokens per hour, last 24h.
-	hours := 24
-	colW := max(1, min(3, (m.w-12)/hours-1))
-	hb := agg.Series(evs, now, time.Hour, hours)
-	tcols := make([]map[string]float64, len(hb))
-	labels := make([]string, len(hb))
-	var maxT int64
-	var sumT int64
-	for i, b := range hb {
-		tcols[i] = map[string]float64{}
-		for p, v := range b.Tokens {
-			tcols[i][p] = float64(v)
-		}
-		maxT = max(maxT, b.TotalToken)
-		sumT += b.TotalToken
-		if i%3 == 0 {
-			labels[i] = b.Start.Local().Format("15h")
-		}
-	}
-	out.WriteString(section.Render(" Tokens per hour — last 24h") + "  " + legend(order) + dim.Render(fmt.Sprintf("   total %s", format.Tokens(sumT))) + "\n")
-	lines := stackedBars(tcols, order, half, colW, 1)
-	for i, l := range lines {
-		lab := ""
-		if i == 0 {
-			lab = format.Tokens(maxT)
-		}
-		out.WriteString(dim.Render(padLeft(lab, 7)) + " " + l + "\n")
-	}
-	out.WriteString(strings.Repeat(" ", 8) + xLabels(labels, colW, 1, hours*(colW+1)-1) + "\n\n")
-
-	// Cost per day for the selected range (min 7, max what fits).
-	days, cw := m.chartDays(m.w - 12)
-	db := agg.Series(evs, now, 24*time.Hour, days)
-	out.WriteString(section.Render(fmt.Sprintf(" Cost per day — last %d days", days)) + "\n")
-	out.WriteString(m.renderCostChart(db, half, cw, 1))
+	out.WriteString(section.Render(" All providers stacked") + "  " + legend(order) + "   " + m.chartsHint() + "\n\n")
+	out.WriteString(" " + bold.Render("Tokens per hour") + dim.Render("  Y: tokens · X: hour of day (local time), last 24h") + "\n")
+	out.WriteString(strings.Join(hourChart(hb, order, chartH, hourColW, 1, hs).render(), "\n") + "\n")
+	out.WriteString(" " + hourReadout(hb[hs], order) + "\n\n")
+	out.WriteString(" " + bold.Render("Cost per day") + dim.Render(fmt.Sprintf("  Y: USD · X: date, last %d days", days)) + "\n")
+	out.WriteString(strings.Join(dayChart(db, order, chartH, dayColW, 1, ds).render(), "\n") + "\n")
+	out.WriteString(" " + dayReadout(db[ds], order, now) + "\n")
 	return out.String()
 }
 

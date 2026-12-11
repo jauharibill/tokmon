@@ -104,6 +104,8 @@ type Bucket struct {
 	Tokens     map[string]int64
 	TotalCost  float64
 	TotalToken int64
+	Calls      map[string]int
+	TotalCalls int
 }
 
 // Series buckets events into n slots of size step ending at the slot
@@ -120,6 +122,7 @@ func Series(evs []model.UsageEvent, now time.Time, step time.Duration, n int) []
 		bs[i].Start = slotStart(start, step, i)
 		bs[i].Cost = map[string]float64{}
 		bs[i].Tokens = map[string]int64{}
+		bs[i].Calls = map[string]int{}
 	}
 	for _, e := range Filter(evs, start, "") {
 		var i int
@@ -139,6 +142,8 @@ func Series(evs []model.UsageEvent, now time.Time, step time.Duration, n int) []
 		tk := e.TotalTokens()
 		b.Tokens[e.Provider] += tk
 		b.TotalToken += tk
+		b.Calls[e.Provider]++
+		b.TotalCalls++
 	}
 	return bs
 }

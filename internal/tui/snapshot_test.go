@@ -42,6 +42,10 @@ func TestSnapshot(t *testing.T) {
 		}
 		fmt.Printf("=================== TAB %d ===================\n%s\n", i+1, m.View())
 		if i == 2 {
+			for _, k := range []tea.KeyMsg{{Type: tea.KeyLeft}, {Type: tea.KeyLeft}, {Type: tea.KeyRunes, Runes: []rune{'['}}} {
+				m, _ = m.Update(k)
+			}
+			fmt.Printf("=================== TAB 3 cursor (2 days, 1 hour back) ===================\n%s\n", m.View())
 			m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'v'}})
 			fmt.Printf("=================== TAB 3 stacked ===================\n%s\n", m.View())
 		}

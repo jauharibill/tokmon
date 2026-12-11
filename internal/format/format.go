@@ -109,3 +109,49 @@ func Ago(t, now time.Time) string {
 	}
 	return fmt.Sprintf("%dd ago", int(d.Hours())/24)
 }
+
+// Compact renders a number in at most ~4 characters: 12, 820, 1.5k, 16M, 2.1B.
+func Compact(v float64) string {
+	a := v
+	if a < 0 {
+		a = -a
+	}
+	unit := ""
+	switch {
+	case a >= 1e9:
+		v, unit = v/1e9, "B"
+	case a >= 1e6:
+		v, unit = v/1e6, "M"
+	case a >= 1e3:
+		v, unit = v/1e3, "k"
+	}
+	return trimNum(v) + unit
+}
+
+// USDCompact renders money in at most ~5 characters: $115, $52, $9.9, $0.32.
+func USDCompact(v float64) string {
+	switch {
+	case v == 0:
+		return "$0"
+	case v >= 1000:
+		return "$" + Compact(v)
+	case v < 1:
+		return fmt.Sprintf("$%.2f", v)
+	}
+	return "$" + trimNum(v)
+}
+
+func trimNum(v float64) string {
+	a := v
+	if a < 0 {
+		a = -a
+	}
+	switch {
+	case a >= 100 || a == float64(int64(a)):
+		return fmt.Sprintf("%.0f", v)
+	case a >= 10:
+		return fmt.Sprintf("%.0f", v)
+	}
+	s := fmt.Sprintf("%.1f", v)
+	return strings.TrimSuffix(s, ".0")
+}

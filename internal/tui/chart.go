@@ -9,23 +9,37 @@ import (
 
 var partial = []rune{' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'}
 
+var (
+	gridStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("238"))
+	selBg       = lipgloss.NewStyle().Background(lipgloss.Color("237"))
+	markerStyle = lipgloss.NewStyle().Foreground(accent).Bold(true)
+)
+
+// barOpts tunes stackedBars.
+type barOpts struct {
+	maxV     float64      // value of the top of the plot (0 = data max)
+	selected int          // highlighted column, -1 for none
+	grid     map[int]bool // rows that get a dotted gridline
+}
+
 // stackedBars renders columns of per-provider values as a vertical stacked
 // bar chart. Returns `height` lines, each colW*len(cols)+gap*(len-1) wide.
-func stackedBars(cols []map[string]float64, order []string, height, colW, gap int) []string {
-	maxV := 0.0
-	for _, c := range cols {
-		t := 0.0
-		for _, v := range c {
-			t += v
+func stackedBars(cols []map[string]float64, order []string, height, colW, gap int, o barOpts) []string {
+	maxV := o.maxV
+	if maxV <= 0 {
+		for _, c := range cols {
+			t := 0.0
+			for _, v := range c {
+				t += v
+			}
+			maxV = math.Max(maxV, t)
 		}
-		maxV = math.Max(maxV, t)
 	}
 	lines := make([]strings.Builder, height)
 	for ci, c := range cols {
 		type seg struct {
-			p    string
-			from float64
-			to   float64
+			p        string
+			from, to float64
 		}
 		var segs []seg
 		acc := 0.0
@@ -38,46 +52,175 @@ func stackedBars(cols []map[string]float64, order []string, height, colW, gap in
 			segs = append(segs, seg{p, acc, acc + h})
 			acc += h
 		}
-		total := acc
+		total := math.Min(acc, float64(height))
+		sel := ci == o.selected
 		for row := 0; row < height; row++ {
 			b := float64(height - 1 - row) // bottom index of this cell
-			cell := strings.Repeat(" ", colW)
+			var cell string
 			switch {
 			case total >= b+1:
 				mid := b + 0.5
-				p := ""
-				for _, s := range segs {
-					if mid >= s.from && mid < s.to {
-						p = s.p
+				p := segs[len(segs)-1].p
+				for _, sg := range segs {
+					if mid >= sg.from && mid < sg.to {
+						p = sg.p
 						break
 					}
 				}
-				if p == "" && len(segs) > 0 {
-					p = segs[len(segs)-1].p
-				}
 				cell = providerStyle(p).Render(strings.Repeat("█", colW))
-			case total > b:
-				frac := total - b
-				idx := int(math.Round(frac * 8))
-				if idx == 0 && total > 0 && b == 0 {
-					idx = 1 // keep tiny non-zero values visible
-				}
-				if idx > 0 {
-					p := segs[len(segs)-1].p
-					cell = providerStyle(p).Render(strings.Repeat(string(partial[min(idx, 8)]), colW))
-				}
-			case b == 0 && total == 0 && c != nil:
-				cell = dim.Render(strings.Repeat("·", colW))
+			case total > b && int(math.Round((total-b)*8)) > 0:
+				idx := min(int(math.Round((total-b)*8)), 8)
+				cell = providerStyle(segs[len(segs)-1].p).Render(strings.Repeat(string(partial[idx]), colW))
+			case total > 0 && b == 0:
+				// keep tiny non-zero values visible
+				cell = providerStyle(segs[len(segs)-1].p).Render(strings.Repeat(string(partial[1]), colW))
+			case sel:
+				cell = selBg.Render(strings.Repeat(" ", colW))
+			case o.grid[row]:
+				cell = gridStyle.Render(strings.Repeat("┄", colW))
+			default:
+				cell = strings.Repeat(" ", colW)
 			}
 			lines[row].WriteString(cell)
 			if ci < len(cols)-1 {
-				lines[row].WriteString(strings.Repeat(" ", gap))
+				if o.grid[row] {
+					lines[row].WriteString(gridStyle.Render(strings.Repeat("┄", gap)))
+				} else {
+					lines[row].WriteString(strings.Repeat(" ", gap))
+				}
 			}
 		}
 	}
 	out := make([]string, height)
 	for i := range lines {
 		out[i] = lines[i].String()
+	}
+	return out
+}
+
+// niceCeil rounds v up to a "round" number (1, 1.5, 2, 2.5, 3, 4, 5, 6, 8
+// times a power of ten) so axis ticks read cleanly.
+func niceCeil(v float64) float64 {
+	if v <= 0 {
+		return 0
+	}
+	exp := math.Pow(10, math.Floor(math.Log10(v)))
+	for _, f := range []float64{1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10} {
+		if f*exp >= v*0.9999 {
+			return f * exp
+		}
+	}
+	return 10 * exp
+}
+
+const axisW = 9 // tick label (7) + space + axis glyph
+
+// chartSpec is one bar chart with labelled axes.
+type chartSpec struct {
+	cols     []map[string]float64
+	order    []string
+	height   int
+	colW     int
+	gap      int
+	yfmt     func(float64) string // axis tick labels
+	vfmt     func(float64) string // per-bar value labels; nil = none
+	xlabels  []string             // one per column, "" = no label
+	selected int                  // -1 = none
+}
+
+func (c chartSpec) width() int { return axisW + len(c.cols)*(c.colW+c.gap) - c.gap }
+
+// render returns the plot rows, the baseline, an optional value row and the
+// x-label row, all padded to width().
+func (c chartSpec) render() []string {
+	dataMax := 0.0
+	totals := make([]float64, len(c.cols))
+	for i, col := range c.cols {
+		for _, v := range col {
+			totals[i] += v
+		}
+		dataMax = math.Max(dataMax, totals[i])
+	}
+	h := max(2, c.height)
+	// Ticks are round multiples of a nice step; the top of the plot is the
+	// last tick, so the scale reads directly (e.g. $15, $30, $45, $60).
+	div := 2
+	if h >= 12 {
+		div = 4
+	}
+	step := niceCeil(dataMax / float64(div))
+	top := step * float64(div)
+	ticks := map[int]float64{}
+	for k := 1; k <= div && top > 0; k++ {
+		v := step * float64(k)
+		row := h - int(math.Round(v/top*float64(h)))
+		if row >= 0 && row < h {
+			ticks[row] = v
+		}
+	}
+	grid := map[int]bool{}
+	for r := range ticks {
+		if r > 0 {
+			grid[r] = true
+		}
+	}
+	bars := stackedBars(c.cols, c.order, h, c.colW, c.gap, barOpts{maxV: top, selected: c.selected, grid: grid})
+	plotW := len(c.cols)*(c.colW+c.gap) - c.gap
+	out := make([]string, 0, h+3)
+	for r, l := range bars {
+		if v, ok := ticks[r]; ok {
+			out = append(out, dim.Render(padLeft(c.yfmt(v), axisW-2)+" ┤")+l)
+		} else {
+			out = append(out, dim.Render(strings.Repeat(" ", axisW-1)+"│")+l)
+		}
+	}
+	// Baseline with a marker under the selected column.
+	base := []rune(strings.Repeat("─", plotW))
+	var baseLine string
+	if c.selected >= 0 && c.selected < len(c.cols) {
+		pos := c.selected*(c.colW+c.gap) + (c.colW-1)/2
+		baseLine = dim.Render(string(base[:pos])) + markerStyle.Render("▲") + dim.Render(string(base[pos+1:]))
+	} else {
+		baseLine = dim.Render(string(base))
+	}
+	out = append(out, dim.Render(padLeft(c.yfmt(0), axisW-2)+" └")+baseLine)
+	// Value labels when every one fits in its column slot.
+	if c.vfmt != nil {
+		slot := c.colW + c.gap
+		vals := make([]string, len(c.cols))
+		fits := true
+		for i, t := range totals {
+			if t > 0 {
+				vals[i] = c.vfmt(t)
+			}
+			if len([]rune(vals[i])) > slot-1 {
+				fits = false
+			}
+		}
+		if fits {
+			row := []rune(strings.Repeat(" ", plotW+slot))
+			for i, v := range vals {
+				copy(row[i*slot:], []rune(v))
+			}
+			out = append(out, strings.Repeat(" ", axisW)+string(row[:plotW]))
+		}
+	}
+	out = append(out, strings.Repeat(" ", axisW)+xLabels(c.xlabels, c.colW, c.gap, plotW))
+	for i := range out {
+		out[i] = padRight(out[i], c.width())
+	}
+	return out
+}
+
+// labelEvery returns x labels for n columns spaced to fit labels of length
+// ln, counted back from the newest column so it is always labelled.
+func labelEvery(n, colW, gap, ln int, label func(i int) string) []string {
+	step := max(1, (ln+1+colW+gap-1)/(colW+gap))
+	out := make([]string, n)
+	for i := 0; i < n; i++ {
+		if (n-1-i)%step == 0 {
+			out[i] = label(i)
+		}
 	}
 	return out
 }
