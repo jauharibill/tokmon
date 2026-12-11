@@ -41,5 +41,9 @@ func TestSnapshot(t *testing.T) {
 			m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 		}
 		fmt.Printf("=================== TAB %d ===================\n%s\n", i+1, m.View())
+		if i == 2 {
+			m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'v'}})
+			fmt.Printf("=================== TAB 3 stacked ===================\n%s\n", m.View())
+		}
 	}
 }

@@ -25,10 +25,12 @@ go build -o bin/tokmon ./cmd/tokmon      # or: go install ./cmd/tokmon
 
 Dashboard keys: `1-4`/`tab` switch tabs · `r` range (today/7d/30d/90d/all) · `p` provider ·
 `u` refresh · `q` quit. In **Calls**: `↑↓` move, `/` filter, `s` sort (time/cost/tokens),
-`enter` call details, `esc` clear.
+`enter` call details, `esc` clear. In **Charts**: `v` toggles between one panel per
+provider (each with its own scale) and a single stacked chart.
 
 Tabs: **Overview** (cost cards, limit gauges, daily cost chart), **Calls** (table of every
-call), **Charts** (tokens per hour over 24h, cost per day), **Breakdown** (by model and by
+call), **Charts** (per provider: tokens per hour over 24h and cost per day, each with its own
+scale; idle providers collapse to one line), **Breakdown** (by model and by
 project). Data refreshes every 5 seconds; only changed files are re-parsed, and the
 cache lives at `~/Library/Caches/tokmon/state.gob`.
 

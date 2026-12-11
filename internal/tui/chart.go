@@ -82,21 +82,29 @@ func stackedBars(cols []map[string]float64, order []string, height, colW, gap in
 	return out
 }
 
-// xLabels places labels under columns, skipping ones that would overlap.
+// xLabels places labels under columns, right to left so the newest (rightmost)
+// label always shows; labels that would overlap a placed one are skipped.
 func xLabels(labels []string, colW, gap, width int) string {
 	buf := []rune(strings.Repeat(" ", width))
-	next := 0
-	for i, l := range labels {
+	limit := width // labels must end before this column
+	for i := len(labels) - 1; i >= 0; i-- {
+		l := labels[i]
 		if l == "" {
 			continue
 		}
-		pos := i * (colW + gap)
 		r := []rune(l)
-		if pos < next || pos+len(r) > width {
+		pos := i * (colW + gap)
+		if pos+len(r) > limit {
+			if limit != width { // only the rightmost label may shift left
+				continue
+			}
+			pos = limit - len(r)
+		}
+		if pos < 0 {
 			continue
 		}
 		copy(buf[pos:], r)
-		next = pos + len(r) + 1
+		limit = pos - 1
 	}
 	return dim.Render(string(buf))
 }
