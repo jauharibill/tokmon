@@ -71,8 +71,9 @@ type App struct {
 	Cfg    limits.Config
 	Opts   Options
 
-	mu    sync.Mutex
-	oauth limits.OAuthResult
+	mu       sync.Mutex
+	oauth    limits.OAuthResult
+	fetching bool
 }
 
 // ConfigPath is ~/.config/tokmon/config.json.
@@ -165,6 +166,82 @@ func (a *App) OAuthEnabled() bool {
 	return a.Opts.ClaudeOAuth
 }
 
+// claudeExact returns exact Claude limits, calling the usage endpoint only
+// when the shared result is older than the interval and no backoff is in
+// force. After a failure the last good values are returned (with err), so a
+// 429 does not drop the dashboard back to the estimate.
+func (a *App) claudeExact(ctx context.Context, now time.Time) ([]model.LimitStatus, error) {
+	a.mu.Lock()
+	if a.oauth.NeedsUser { // keychain/credentials problem: wait for the user
+		err := a.oauth.Err
+		a.mu.Unlock()
+		return nil, err
+	}
+	if a.fetching {
+		a.mu.Unlock()
+		sh := loadShared()
+		return sh.Limits, nil
+	}
+	sh := loadShared()
+	fresh := !sh.FetchedAt.IsZero() && now.Sub(sh.FetchedAt) < a.oauthInterval()
+	waiting := now.Before(sh.NextTry)
+	if fresh || waiting {
+		a.mu.Unlock()
+		var err error
+		if waiting && sh.LastError != "" {
+			err = fmt.Errorf("%s · next try %s", sh.LastError, sh.NextTry.Local().Format("15:04"))
+			if !sh.FetchedAt.IsZero() {
+				err = fmt.Errorf("%w · showing values from %s", err, sh.FetchedAt.Local().Format("15:04"))
+			}
+		}
+		return sh.Limits, err
+	}
+	a.fetching = true
+	a.mu.Unlock()
+
+	r := fetchOAuth(ctx) // may wait on a keychain prompt; not under the lock
+
+	a.mu.Lock()
+	a.fetching = false
+	a.oauth = r
+	a.mu.Unlock()
+	return a.recordOAuth(r, now)
+}
+
+// recordOAuth stores a fetch result in the shared cache and returns the
+// limits to show.
+func (a *App) recordOAuth(r limits.OAuthResult, now time.Time) ([]model.LimitStatus, error) {
+	sh := loadShared()
+	if r.Err == nil {
+		saveShared(sharedUsage{FetchedAt: now, Limits: r.Limits})
+		return r.Limits, nil
+	}
+	if r.NeedsUser {
+		return sh.Limits, r.Err
+	}
+	sh.Fails++
+	wait := backoff(sh.Fails, r.RetryAfter)
+	sh.NextTry = now.Add(wait)
+	sh.LastError = r.Err.Error()
+	saveShared(sh)
+	err := fmt.Errorf("%w · next try %s", r.Err, sh.NextTry.Local().Format("15:04"))
+	if !sh.FetchedAt.IsZero() {
+		err = fmt.Errorf("%w · showing values from %s", err, sh.FetchedAt.Local().Format("15:04"))
+	}
+	return sh.Limits, err
+}
+
+// OAuthShared reports the shared usage state: when exact values were last
+// fetched and when the next call is due.
+func (a *App) OAuthShared() (fetched, next time.Time) {
+	sh := loadShared()
+	next = sh.FetchedAt.Add(a.oauthInterval())
+	if sh.NextTry.After(next) {
+		next = sh.NextTry
+	}
+	return sh.FetchedAt, next
+}
+
 // RetryOAuth forgets the last result so the next Limits call fetches again
 // (also after a keychain failure, which is not retried on its own).
 func (a *App) RetryOAuth() {
@@ -203,20 +280,11 @@ func (a *App) Limits(ctx context.Context, now time.Time) ([]model.LimitStatus, e
 		return out, nil
 	}
 	if a.OAuthEnabled() {
-		a.mu.Lock()
-		stale := a.oauth.At.IsZero() || time.Since(a.oauth.At) > 60*time.Second
-		if stale && !a.oauth.NeedsUser {
-			a.mu.Unlock()
-			r := limits.ClaudeOAuth(ctx) // may wait on a keychain prompt; not under the lock
-			a.mu.Lock()
-			a.oauth = r
+		exact, err := a.claudeExact(ctx, now)
+		if len(exact) > 0 {
+			return append(out, exact...), err
 		}
-		r := a.oauth
-		a.mu.Unlock()
-		if r.Err == nil {
-			return append(out, r.Limits...), nil
-		}
-		return append(out, limits.ClaudeEstimate(a.Store.Events(), now, a.Cfg)), r.Err
+		return append(out, limits.ClaudeEstimate(a.Store.Events(), now, a.Cfg)), err
 	}
 	return append(out, limits.ClaudeEstimate(a.Store.Events(), now, a.Cfg)), nil
 }

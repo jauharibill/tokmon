@@ -127,18 +127,18 @@ func menuItems() []menuItem {
 				if !m.a.OAuthEnabled() {
 					return "estimate"
 				}
-				st := m.a.OAuthStatus()
+				fetched, _ := m.a.OAuthShared()
 				switch {
-				case st.At.IsZero():
-					return "OAuth (exact) · checking…"
-				case st.Err != nil:
+				case m.oauthErr != nil:
 					return "OAuth (exact) · FAILED"
+				case fetched.IsZero():
+					return "OAuth (exact) · checking…"
 				}
 				return "OAuth (exact) · ok"
 			},
 			hint: "Exact 5h/weekly % via Claude's OAuth usage endpoint (token read from the macOS Keychain), or an estimate from logs",
 			act: func(m *Model, dir int) tea.Cmd {
-				if dir == 0 && m.a.OAuthEnabled() && m.a.OAuthStatus().Err != nil {
+				if dir == 0 && m.a.OAuthEnabled() && m.a.OAuthStatus().NeedsUser {
 					m.a.RetryOAuth()
 					m.setToast("retrying Claude OAuth (macOS may ask to allow keychain access)…", false)
 					m.loading = true
@@ -379,8 +379,8 @@ func (m Model) viewMenu() string {
 	}
 	hint := items[m.menuIdx].hint
 	if items[m.menuIdx].label == "Claude limits" && m.a.OAuthEnabled() {
-		if st := m.a.OAuthStatus(); st.Err != nil {
-			hint = "Last error: " + st.Err.Error() + " · enter retry · ←→ switch to estimate · Diagnostics for details"
+		if m.oauthErr != nil {
+			hint = "Last error: " + m.oauthErr.Error() + " · ←→ switch to estimate · Diagnostics for details"
 		}
 	}
 	b.WriteString("\n" + dim.Width(labelW+valueW+2).Render(hint) + "\n\n")

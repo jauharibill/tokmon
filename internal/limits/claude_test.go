@@ -63,3 +63,16 @@ attributes:
 		t.Fatalf("parseDump: %+v", got)
 	}
 }
+
+func TestParseRetryAfter(t *testing.T) {
+	now := time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC)
+	if d := parseRetryAfter("120", now); d != 2*time.Minute {
+		t.Fatalf("seconds: %v", d)
+	}
+	if d := parseRetryAfter("Sat, 12 Dec 2026 08:05:00 GMT", now); d != 5*time.Minute {
+		t.Fatalf("date: %v", d)
+	}
+	if d := parseRetryAfter("", now); d != 0 {
+		t.Fatalf("empty: %v", d)
+	}
+}

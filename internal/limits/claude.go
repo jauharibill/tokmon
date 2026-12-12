@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -67,6 +68,9 @@ type Config struct {
 	ClaudeBlockCostLimit  float64  `json:"claude_block_cost_limit"`
 	ClaudeOAuth           bool     `json:"claude_oauth"`               // read exact limits via OAuth
 	DisabledSources       []string `json:"disabled_sources,omitempty"` // claude-code, codex, opencode
+	// ClaudeOAuthInterval is how often (seconds) the usage endpoint is
+	// called, shared by every tokmon process. Default 300, minimum 60.
+	ClaudeOAuthInterval int `json:"claude_oauth_interval_sec,omitempty"`
 }
 
 // ClaudeEstimate turns the active block into a LimitStatus.
@@ -133,6 +137,10 @@ type OAuthResult struct {
 	// on a timer would only pop the macOS prompt again, so callers wait for
 	// the user to retry from the menu or diagnostics.
 	NeedsUser bool
+	// Status is the HTTP status of the usage call (0 when not reached);
+	// RetryAfter is the server's Retry-After hint, if any.
+	Status     int
+	RetryAfter time.Duration
 }
 
 // The access token is kept in memory (never on disk) so the keychain is read
@@ -401,7 +409,9 @@ func ClaudeOAuth(ctx context.Context) OAuthResult {
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	r.Status = resp.StatusCode
 	if resp.StatusCode != 200 {
+		r.RetryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())
 		msg := fmt.Sprintf("HTTP %d", resp.StatusCode)
 		var e struct {
 			Error struct {
@@ -411,6 +421,13 @@ func ClaudeOAuth(ctx context.Context) OAuthResult {
 		}
 		if json.Unmarshal(body, &e) == nil && e.Error.Message != "" {
 			msg += " " + e.Error.Type + ": " + e.Error.Message
+		}
+		if resp.StatusCode == 429 {
+			msg += " (rate limited"
+			if r.RetryAfter > 0 {
+				msg += ", retry after " + r.RetryAfter.Round(time.Second).String()
+			}
+			msg += ")"
 		}
 		if resp.StatusCode == 401 {
 			setCreds(claudeCreds{}) // re-read the keychain next time
@@ -479,4 +496,19 @@ func oauthWindowName(k string) string {
 		return strings.ReplaceAll(r, "_", " ") + " weekly"
 	}
 	return strings.ReplaceAll(k, "_", " ")
+}
+
+// parseRetryAfter reads a Retry-After header (seconds or an HTTP date).
+func parseRetryAfter(v string, now time.Time) time.Duration {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
+	}
+	if n, err := strconv.Atoi(v); err == nil && n > 0 {
+		return time.Duration(n) * time.Second
+	}
+	if t, err := http.ParseTime(v); err == nil && t.After(now) {
+		return t.Sub(now)
+	}
+	return 0
 }

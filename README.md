@@ -42,6 +42,14 @@ project). Data refreshes every 5 seconds; only changed files are re-parsed, and 
 cache lives at `~/Library/Caches/tokmon/state.gob`.
 
 
+Exact Claude limits call Anthropic's usage endpoint at most once every 5
+minutes, shared by every tokmon process (dashboard, `--once`, statusline,
+doctor) through `~/Library/Caches/tokmon/claude_usage.json` (percentages
+only, no token). After a 429 tokmon honours `Retry-After` or backs off
+2 → 4 → 8 → 16 → 30 minutes and keeps showing the last exact values.
+Change the interval with `"claude_oauth_interval_sec": 600` in the config
+(minimum 60).
+
 ### Sources on/off
 
 Switch Claude Code, Codex or opencode off when you don't want them read or

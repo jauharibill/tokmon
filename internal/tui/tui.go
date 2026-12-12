@@ -503,16 +503,21 @@ func (m Model) viewLimits(now time.Time) string {
 		}
 		b.WriteString("\n")
 	}
-	if m.a.OAuthEnabled() {
-		st := m.a.OAuthStatus()
+	if m.a.OAuthEnabled() && m.a.SourceEnabled("claude-code") {
+		fetched, next := m.a.OAuthShared()
 		switch {
-		case st.At.IsZero():
+		case m.oauthErr != nil:
+			fallback := "showing estimate"
+			if !fetched.IsZero() {
+				fallback = "showing last exact values"
+			}
+			b.WriteString("  " + badStyle.Render(format.Trunc("✗ Claude OAuth: "+m.oauthErr.Error(), max(20, m.w-40))) +
+				dim.Render("  → "+fallback+" · m → Diagnostics") + "\n")
+		case fetched.IsZero():
 			b.WriteString("  " + warnStyle.Render("Claude OAuth: checking… (macOS may ask to allow keychain access)") + "\n")
-		case st.Err != nil:
-			b.WriteString("  " + badStyle.Render(format.Trunc("✗ Claude OAuth failed: "+st.Err.Error(), max(20, m.w-40))) +
-				dim.Render("  → showing estimate · m → Diagnostics") + "\n")
 		default:
-			b.WriteString("  " + okStyle.Render("✓ Claude OAuth") + dim.Render(" exact limits · updated "+st.At.Format("15:04:05")) + "\n")
+			b.WriteString("  " + okStyle.Render("✓ Claude OAuth") + dim.Render(" exact limits · fetched "+fetched.Local().Format("15:04:05")+
+				" · next "+next.Local().Format("15:04")+" (one call per "+m.a.OAuthInterval().String()+" across all tokmon processes)") + "\n")
 		}
 	}
 	return b.String()

@@ -6,8 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
-	"github.com/jauharibill/tokmon/internal/limits"
 	"github.com/jauharibill/tokmon/internal/store"
 )
 
@@ -89,7 +89,19 @@ func (a *App) Diagnose(ctx context.Context, forceOAuth bool) []Check {
 		add("claude oauth", "exact limits", "off", "disabled — enable in the menu (m) or run with --claude-oauth")
 		return cs
 	}
-	r := limits.ClaudeOAuth(ctx)
+	now := time.Now()
+	sh := loadShared()
+	if !sh.FetchedAt.IsZero() {
+		add("claude oauth", "last fetch", "ok", fmt.Sprintf("%s (shared by all tokmon processes; one call per %s)",
+			sh.FetchedAt.Local().Format("02 Jan 15:04:05"), a.oauthInterval()))
+	}
+	if now.Before(sh.NextTry) {
+		add("claude oauth", "usage endpoint", "warn", fmt.Sprintf("not called: backing off after %d failure(s) until %s — last error: %s",
+			sh.Fails, sh.NextTry.Local().Format("15:04:05"), sh.LastError))
+		return cs
+	}
+	r := fetchOAuth(ctx)
+	_, _ = a.recordOAuth(r, now)
 	for _, s := range r.Steps {
 		st := "ok"
 		if !s.OK {
