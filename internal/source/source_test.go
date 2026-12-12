@@ -165,3 +165,25 @@ INSERT INTO session_message VALUES ('m3','s1','assistant',2500,'{"model":{"id":"
 		t.Fatalf("m1: %+v", got["oc:m1"])
 	}
 }
+
+func TestStoreDisabledSource(t *testing.T) {
+	src := fileSource{NewClaude(""), []string{"testdata/claude.jsonl"}}
+	s := store.New([]Source{src}, pricing.New(nil), "")
+	s.SetDisabled([]string{"claude-code"})
+	s.Refresh()
+	if n := len(s.Events()); n != 0 {
+		t.Fatalf("disabled source not scanned, got %d events", n)
+	}
+	s.SetDisabled(nil)
+	s.Refresh()
+	if n := len(s.Events()); n != 4 {
+		t.Fatalf("re-enabled: want 4 events, got %d", n)
+	}
+	// Switching off again keeps the parsed units (instant re-enable).
+	s.SetDisabled([]string{"claude-code"})
+	s.Refresh()
+	s.SetDisabled(nil)
+	if n := len(s.Events()); n != 4 {
+		t.Fatalf("cached units dropped while disabled: %d", n)
+	}
+}

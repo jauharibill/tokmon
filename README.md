@@ -42,6 +42,23 @@ project). Data refreshes every 5 seconds; only changed files are re-parsed, and 
 cache lives at `~/Library/Caches/tokmon/state.gob`.
 
 
+### Sources on/off
+
+Switch Claude Code, Codex or opencode off when you don't want them read or
+shown (a source that is off is not scanned; its cached data is kept, so
+switching it back on is instant).
+
+```sh
+tokmon sources                      # show which are on
+tokmon sources off codex            # saved to ~/.config/tokmon/config.json
+tokmon sources on claude opencode   # names: claude, codex, opencode, all
+tokmon sources toggle opencode
+tokmon --sources claude,opencode    # this run only, nothing saved
+```
+
+In the dashboard press `S` (or `m` → Source: …) and enter or ←→ to flip a
+source. The header shows `sources 2/3` while any source is off.
+
 ### Menu and diagnostics
 
 Press `m` in the dashboard for the menu: range, provider, Claude limits

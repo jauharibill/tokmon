@@ -24,6 +24,9 @@ Usage:
   tokmon --once [--since 7d] [--provider codex]
   tokmon prices update       refresh the price table from LiteLLM
   tokmon doctor              check data sources and the Claude OAuth chain step by step
+  tokmon sources             show which sources are on
+  tokmon sources on|off <claude|codex|opencode>...   switch sources (saved to config)
+  tokmon sources toggle <name>...                    flip sources (saved to config)
 
 Sources: Claude Code (~/.claude/projects), Codex (~/.codex/sessions),
 opencode (~/.local/share/opencode/opencode.db, read-only).
@@ -45,6 +48,9 @@ func main() {
 	if len(os.Args) >= 2 && os.Args[1] == "doctor" {
 		os.Exit(doctor())
 	}
+	if len(os.Args) >= 2 && os.Args[1] == "sources" {
+		os.Exit(sourcesCmd(os.Args[2:]))
+	}
 
 	fs := flag.NewFlagSet("tokmon", flag.ExitOnError)
 	once := fs.Bool("once", false, "print a text summary and exit")
@@ -52,13 +58,19 @@ func main() {
 	provider := fs.String("provider", "", "only this provider: claude-code, codex, opencode")
 	oauth := fs.Bool("claude-oauth", false, "EXPERIMENTAL: read exact Claude limits via the OAuth usage endpoint (token read from Keychain)")
 	noCache := fs.Bool("no-cache", false, "ignore and do not write the parse cache")
+	sources := fs.String("sources", "", "only read these sources this run, comma-separated: claude,codex,opencode (not saved; see `tokmon sources`)")
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, usage)
 		fs.PrintDefaults()
 	}
 	_ = fs.Parse(os.Args[1:])
 
-	a := app.New(app.Options{ClaudeOAuth: *oauth, NoCache: *noCache})
+	srcs, err := app.ParseSources(*sources)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	a := app.New(app.Options{ClaudeOAuth: *oauth, NoCache: *noCache, Sources: srcs})
 	a.Store.Load()
 
 	if !*once {
@@ -128,6 +140,40 @@ func doctor() int {
 	}
 	if failed > 0 {
 		return 1
+	}
+	return 0
+}
+
+func sourcesCmd(args []string) int {
+	a := app.New(app.Options{})
+	if len(args) > 0 {
+		verb := args[0]
+		if (verb != "on" && verb != "off" && verb != "toggle") || len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "usage: tokmon sources [on|off|toggle <claude|codex|opencode>...]")
+			return 2
+		}
+		names, err := app.ParseSources(strings.Join(args[1:], ","))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		for _, n := range names {
+			on := verb == "on" || (verb == "toggle" && !a.SourceEnabled(n))
+			if err := a.SetSourceEnabled(n, on); err != nil {
+				fmt.Fprintln(os.Stderr, "save config:", err)
+				return 1
+			}
+		}
+	}
+	for _, n := range app.SourceNames {
+		st := "on "
+		if !a.SourceEnabled(n) {
+			st = "off"
+		}
+		fmt.Printf("  %s  %s\n", st, n)
+	}
+	if len(args) > 0 {
+		fmt.Println("saved to", app.ConfigPath())
 	}
 	return 0
 }

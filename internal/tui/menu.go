@@ -52,8 +52,47 @@ func cycle(i, n, dir int) int {
 	return ((i+dir)%n + n) % n
 }
 
+var sourceLabels = map[string]string{"claude-code": "Claude Code", "codex": "Codex", "opencode": "opencode"}
+
+func sourceItem(name string) menuItem {
+	return menuItem{
+		label: "Source: " + sourceLabels[name],
+		value: func(m Model) string {
+			if m.a.SourceEnabled(name) {
+				return okStyle.Render("● on")
+			}
+			return dim.Render("○ off")
+		},
+		hint: "Read and show " + sourceLabels[name] + " usage (off = not scanned, hidden everywhere; cached data is kept). Saved to config · CLI: tokmon sources on|off " + name,
+		act: func(m *Model, dir int) tea.Cmd {
+			on := !m.a.SourceEnabled(name)
+			if err := m.a.SetSourceEnabled(name, on); err != nil {
+				m.setToast("could not save config: "+err.Error(), true)
+			}
+			state := "off"
+			if on {
+				state = "on"
+			}
+			m.setToast(sourceLabels[name]+" "+state, false)
+			m.applyEvents()
+			m.loading = true
+			return refreshCmd(m.a)
+		},
+	}
+}
+
+// firstSourceItem is the menu index of the first source toggle.
+func firstSourceItem() int {
+	for i, it := range menuItems() {
+		if strings.HasPrefix(it.label, "Source: ") {
+			return i
+		}
+	}
+	return 0
+}
+
 func menuItems() []menuItem {
-	return []menuItem{
+	items := []menuItem{
 		{
 			label: "Range",
 			value: func(m Model) string { return ranges[m.rangeIdx].name },
@@ -79,6 +118,9 @@ func menuItems() []menuItem {
 				return nil
 			},
 		},
+		sourceItem("claude-code"),
+		sourceItem("codex"),
+		sourceItem("opencode"),
 		{
 			label: "Claude limits",
 			value: func(m Model) string {
@@ -201,6 +243,7 @@ func menuItems() []menuItem {
 			act:   func(m *Model, dir int) tea.Cmd { return tea.Quit },
 		},
 	}
+	return items
 }
 
 func shortSource(s string) string {
@@ -329,7 +372,7 @@ func (m Model) viewMenu() string {
 		}
 		row := padRight(it.label, labelW) + padLeft(v, valueW)
 		if i == m.menuIdx {
-			b.WriteString(selRow.Render("› "+padRight(it.label, labelW)) + " " + valueStyle.Render(padLeft(v, valueW)) + "\n")
+			b.WriteString(selRow.Render("› "+padRight(it.label, labelW)) + valueStyle.Render(padLeft(v, valueW)) + "\n")
 		} else {
 			b.WriteString("  " + row + "\n")
 		}
@@ -357,6 +400,7 @@ func (m Model) viewHelp() string {
 		{"1-4 / tab", "switch tab"},
 		{"r", "cycle range (today, 7d, 30d, 90d, all)"},
 		{"p", "cycle provider"},
+		{"S", "switch sources on/off (Claude Code, Codex, opencode)"},
 		{"u", "refresh now"},
 		{"q", "quit"},
 		{"Calls", ""},

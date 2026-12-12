@@ -62,9 +62,7 @@ func TestSnapshot(t *testing.T) {
 	// Menu, help and diagnostics (OAuth stays off: no keychain, no config write).
 	key := func(r rune) { m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}) }
 	key('1')
-	key('m')
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	key('S')
 	fmt.Printf("=================== MENU ===================\n%s\n", m.View())
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	key('?')

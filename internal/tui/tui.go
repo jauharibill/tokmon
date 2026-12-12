@@ -83,6 +83,11 @@ type Model struct {
 
 // Run starts the dashboard.
 func Run(a *app.App) error {
+	_, err := tea.NewProgram(newModel(a), tea.WithAltScreen()).Run()
+	return err
+}
+
+func newModel(a *app.App) Model {
 	ti := textinput.New()
 	ti.Placeholder = "model, project or provider"
 	ti.Prompt = "/ "
@@ -100,8 +105,7 @@ func Run(a *app.App) error {
 		evs: a.Store.Events(), providers: []string{""}, numInput: ni,
 	}
 	m.syncProviders()
-	_, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
-	return err
+	return m
 }
 
 func refreshCmd(a *app.App) tea.Cmd {
@@ -196,6 +200,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			case "?":
 				m.overlay = overlayHelp
+				return m, nil
+			case "S":
+				m.overlay, m.menuIdx = overlayMenu, firstSourceItem()
 				return m, nil
 			}
 		}
@@ -321,6 +328,24 @@ func (m Model) View() string {
 	return lipgloss.JoinVertical(lipgloss.Left, header, body, footer)
 }
 
+func (m Model) enabledSources() int {
+	n := 0
+	for _, s := range app.SourceNames {
+		if m.a.SourceEnabled(s) {
+			n++
+		}
+	}
+	return n
+}
+
+// applyEvents reloads events after the store changed outside a refresh.
+func (m *Model) applyEvents() {
+	m.evs = m.a.Store.Events()
+	m.syncProviders()
+	m.dayCur = 0
+	m.rebuildCalls()
+}
+
 func (m Model) viewHeader() string {
 	var tabs []string
 	for i, n := range tabNames {
@@ -343,7 +368,11 @@ func (m Model) viewHeader() string {
 		status = dim.Render("refreshing…")
 	}
 	left := title.Render("◆ tokmon ") + strings.Join(tabs, "")
-	right := dim.Render("range ") + bold.Render(ranges[m.rangeIdx].name) +
+	srcs := ""
+	if on := m.enabledSources(); on < len(app.SourceNames) {
+		srcs = dim.Render("sources ") + warnStyle.Render(fmt.Sprintf("%d/%d", on, len(app.SourceNames))) + "  "
+	}
+	right := srcs + dim.Render("range ") + bold.Render(ranges[m.rangeIdx].name) +
 		dim.Render("  provider ") + providerStyle(prov).Bold(true).Render(prov) + "  " + status
 	gap := m.w - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {
@@ -353,7 +382,7 @@ func (m Model) viewHeader() string {
 }
 
 func (m Model) viewFooter() string {
-	keys := "m menu · ? help · 1-4/tab switch · r range · p provider · u refresh · q quit"
+	keys := "m menu · ? help · 1-4/tab switch · r range · p provider · S sources · u refresh · q quit"
 	if m.tab == tabCharts {
 		mode := "split"
 		if m.stacked {

@@ -63,9 +63,10 @@ func subscriptionCall(e model.UsageEvent) bool {
 
 // Config holds optional user-set limits used for the estimate.
 type Config struct {
-	ClaudeBlockTokenLimit int64   `json:"claude_block_token_limit"`
-	ClaudeBlockCostLimit  float64 `json:"claude_block_cost_limit"`
-	ClaudeOAuth           bool    `json:"claude_oauth"` // read exact limits via OAuth
+	ClaudeBlockTokenLimit int64    `json:"claude_block_token_limit"`
+	ClaudeBlockCostLimit  float64  `json:"claude_block_cost_limit"`
+	ClaudeOAuth           bool     `json:"claude_oauth"`               // read exact limits via OAuth
+	DisabledSources       []string `json:"disabled_sources,omitempty"` // claude-code, codex, opencode
 }
 
 // ClaudeEstimate turns the active block into a LimitStatus.

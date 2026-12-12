@@ -4,8 +4,11 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,6 +23,45 @@ import (
 type Options struct {
 	ClaudeOAuth bool // --claude-oauth; also enabled by "claude_oauth": true in config
 	NoCache     bool
+	// Sources, when set (--sources), are the only sources read this run;
+	// otherwise "disabled_sources" in config applies.
+	Sources []string
+}
+
+// SourceNames are the canonical source names.
+var SourceNames = []string{"claude-code", "codex", "opencode"}
+
+// SourceName maps user spellings (claude, cc, oc…) to a source name.
+func SourceName(s string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "claude", "claude-code", "claudecode", "cc":
+		return "claude-code", true
+	case "codex", "cx":
+		return "codex", true
+	case "opencode", "oc":
+		return "opencode", true
+	}
+	return "", false
+}
+
+// ParseSources turns "claude,opencode" into canonical names.
+func ParseSources(list string) ([]string, error) {
+	var out []string
+	for _, f := range strings.Split(list, ",") {
+		if strings.TrimSpace(f) == "" {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(f), "all") {
+			out = append(out, SourceNames...)
+			continue
+		}
+		n, ok := SourceName(f)
+		if !ok {
+			return nil, fmt.Errorf("unknown source %q (use claude, codex, opencode or all)", f)
+		}
+		out = append(out, n)
+	}
+	return out, nil
 }
 
 // App owns the store and the derived limit view.
@@ -57,7 +99,43 @@ func New(opts Options) *App {
 	if a.Cfg.ClaudeOAuth {
 		a.Opts.ClaudeOAuth = true
 	}
+	a.Store.SetDisabled(a.disabledList())
 	return a
+}
+
+func (a *App) disabledList() []string {
+	if len(a.Opts.Sources) == 0 {
+		return a.Cfg.DisabledSources
+	}
+	var off []string
+	for _, n := range SourceNames {
+		if !slices.Contains(a.Opts.Sources, n) {
+			off = append(off, n)
+		}
+	}
+	return off
+}
+
+// SourceEnabled reports whether a source is read and shown.
+func (a *App) SourceEnabled(name string) bool { return !a.Store.Disabled(name) }
+
+// SetSourceEnabled switches a source on or off now and saves the choice to
+// config (any --sources restriction for this run is replaced by it).
+func (a *App) SetSourceEnabled(name string, on bool) error {
+	var off []string
+	for _, n := range SourceNames {
+		dis := a.Store.Disabled(n)
+		if n == name {
+			dis = !on
+		}
+		if dis {
+			off = append(off, n)
+		}
+	}
+	a.Opts.Sources = nil
+	a.Cfg.DisabledSources = off
+	a.Store.SetDisabled(off)
+	return a.SaveConfig()
 }
 
 // SaveConfig writes the current config to ConfigPath.
@@ -121,6 +199,9 @@ func (a *App) Refresh() bool {
 // most once a minute) or estimated limits. err is the OAuth failure, if any.
 func (a *App) Limits(ctx context.Context, now time.Time) ([]model.LimitStatus, error) {
 	out := append([]model.LimitStatus(nil), a.Store.Limits()...)
+	if !a.SourceEnabled("claude-code") {
+		return out, nil
+	}
 	if a.OAuthEnabled() {
 		a.mu.Lock()
 		stale := a.oauth.At.IsZero() || time.Since(a.oauth.At) > 60*time.Second

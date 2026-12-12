@@ -39,10 +39,20 @@ func (a *App) Diagnose(ctx context.Context, forceOAuth bool) []Check {
 		})
 		return n, err
 	}
-	for _, s := range []struct{ name, dir string }{
-		{"Claude Code logs", filepath.Join(home, ".claude", "projects")},
-		{"Codex logs", filepath.Join(home, ".codex", "sessions")},
+	off := func(src, name string) bool {
+		if a.SourceEnabled(src) {
+			return false
+		}
+		add("sources", name, "off", "switched off — m → Sources, or `tokmon sources on "+src+"`")
+		return true
+	}
+	for _, s := range []struct{ src, name, dir string }{
+		{"claude-code", "Claude Code logs", filepath.Join(home, ".claude", "projects")},
+		{"codex", "Codex logs", filepath.Join(home, ".codex", "sessions")},
 	} {
+		if off(s.src, s.name) {
+			continue
+		}
 		if n, err := count(s.dir); err != nil {
 			add("sources", s.name, "warn", s.dir+" not found")
 		} else {
@@ -50,7 +60,8 @@ func (a *App) Diagnose(ctx context.Context, forceOAuth bool) []Check {
 		}
 	}
 	db := filepath.Join(home, ".local", "share", "opencode", "opencode.db")
-	if _, err := os.Stat(db); err != nil {
+	if off("opencode", "opencode") {
+	} else if _, err := os.Stat(db); err != nil {
 		add("sources", "opencode", "warn", db+" not found")
 	} else if _, err := exec.LookPath("sqlite3"); err != nil {
 		add("sources", "opencode", "fail", "sqlite3 CLI not on PATH")
@@ -70,6 +81,10 @@ func (a *App) Diagnose(ctx context.Context, forceOAuth bool) []Check {
 		add("data", "config", "off", ConfigPath()+" (not created yet; defaults in use)")
 	}
 
+	if !a.SourceEnabled("claude-code") {
+		add("claude oauth", "exact limits", "off", "Claude Code source is switched off")
+		return cs
+	}
 	if !a.OAuthEnabled() && !forceOAuth {
 		add("claude oauth", "exact limits", "off", "disabled — enable in the menu (m) or run with --claude-oauth")
 		return cs

@@ -39,11 +39,41 @@ type Store struct {
 	limits  []model.LimitStatus
 	Errors  []error
 	Workers int
+
+	disabled map[string]bool // source names that are switched off
 }
 
 // New creates a store; cachePath "" disables persistence.
 func New(srcs []source.Source, prices *pricing.Table, cachePath string) *Store {
 	return &Store{srcs: srcs, prices: prices, units: map[string]unit{}, path: cachePath, Workers: 8}
+}
+
+// SetDisabled switches sources off by name. Their parsed units stay in the
+// cache (re-enabling is instant) but they are not scanned or shown.
+func (s *Store) SetDisabled(names []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.disabled = map[string]bool{}
+	for _, n := range names {
+		s.disabled[n] = true
+	}
+	s.rebuild()
+}
+
+// Disabled reports whether a source is switched off.
+func (s *Store) Disabled(name string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.disabled[name]
+}
+
+// Sources returns the names of every known source.
+func (s *Store) Sources() []string {
+	var out []string
+	for _, src := range s.srcs {
+		out = append(out, src.Name())
+	}
+	return out
 }
 
 // DefaultCachePath is ~/Library/Caches/tokmon/state.gob on macOS.
@@ -115,6 +145,9 @@ func (s *Store) Refresh() bool {
 	var errs []error
 	s.mu.RLock()
 	for _, src := range s.srcs {
+		if s.disabled[src.Name()] {
+			continue
+		}
 		paths, err := src.Units()
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", src.Name(), err))
@@ -132,8 +165,8 @@ func (s *Store) Refresh() bool {
 		}
 	}
 	removed := 0
-	for p := range s.units {
-		if !seen[p] {
+	for p, u := range s.units {
+		if !seen[p] && !s.disabled[u.Source] {
 			removed++
 		}
 	}
@@ -178,8 +211,8 @@ func (s *Store) Refresh() bool {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for p := range s.units {
-		if !seen[p] {
+	for p, u := range s.units {
+		if !seen[p] && !s.disabled[u.Source] {
 			delete(s.units, p)
 		}
 	}
@@ -200,6 +233,9 @@ func (s *Store) rebuild() {
 	byID := map[string]model.UsageEvent{}
 	var limits []model.LimitStatus
 	for _, u := range s.units {
+		if s.disabled[u.Source] {
+			continue
+		}
 		for _, e := range u.Res.Events {
 			// Streaming writes the same response several times with growing
 			// output; keep the most complete copy.
