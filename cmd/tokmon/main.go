@@ -17,6 +17,7 @@ import (
 	"github.com/jauharibill/tokmon/internal/pricing"
 	"github.com/jauharibill/tokmon/internal/report"
 	"github.com/jauharibill/tokmon/internal/tui"
+	"github.com/jauharibill/tokmon/internal/version"
 )
 
 const usage = `tokmon — AI token usage, cost and limits from local logs
@@ -32,6 +33,7 @@ Usage:
   tokmon sources             show which sources are on
   tokmon sources on|off <claude|codex|opencode>...   switch sources (saved to config)
   tokmon sources toggle <name>...                    flip sources (saved to config)
+  tokmon version             print the version
 
 Sources: Claude Code (~/.claude/projects), Codex (~/.codex/sessions),
 opencode (~/.local/share/opencode/opencode.db, read-only).
@@ -40,6 +42,10 @@ Flags:
 `
 
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "version" || os.Args[1] == "--version" || os.Args[1] == "-version" || os.Args[1] == "-v") {
+		fmt.Println("tokmon", version.String())
+		return
+	}
 	if len(os.Args) >= 3 && os.Args[1] == "prices" && os.Args[2] == "update" {
 		n, err := pricing.Update()
 		if err != nil {

@@ -52,14 +52,16 @@
       <p class="alt-lang">In Indonesian:</p>
       <pre class="prompt"><code>Baca https://tokmon.bill.web.id/install.md lalu install tokmon.</code></pre>
       <p class="small">The <a href="/install.md">guide</a> is written for agents. It has the
-        agent check your setup, install tokmon, verify it, and ask you before it installs Go,
+        agent check your setup, install tokmon with Homebrew or Go, verify it, and ask you before it installs Go,
         changes your <code>PATH</code> or registers the MCP server. It never uses
         <code>sudo</code> and never reads your Keychain.</p>
       <h3>Or install it yourself</h3>
-      <pre><code>go install github.com/jauharibill/tokmon/cmd/tokmon@latest
-tokmon</code></pre>
-      <p class="small">This needs Go 1.21 or newer, which fetches the 1.27 toolchain on its
-        own. tokmon is tested on macOS.</p>
+      <pre><code>brew install jauharibill/tap/tokmon</code></pre>
+      <p class="small">Or with Go 1.21 or newer:</p>
+      <pre><code>go install github.com/jauharibill/tokmon/cmd/tokmon@latest</code></pre>
+      <p class="small">Prebuilt binaries for macOS and Linux are on the
+        <a href="https://github.com/jauharibill/tokmon/releases/latest">releases page</a>.
+        tokmon is tested on macOS and is MIT licensed.</p>
     </div>
   </section>
 
@@ -179,7 +181,8 @@ hermes mcp add tokmon -- "$(go env GOPATH)/bin/tokmon" mcp</code></pre>
 <footer class="foot">
   <p><a href="https://github.com/jauharibill/tokmon">Source on GitHub</a> ·
     <a href="/install.md">install.md</a> · <a href="/mcp.md">MCP tutorial</a> ·
-    <a href="/llms.txt">llms.txt</a></p>
+    <a href="/llms.txt">llms.txt</a> ·
+    <a href="https://github.com/jauharibill/tokmon/releases">Releases</a> · MIT license</p>
   <p>Built by <a href="https://bill.web.id">Bill</a>. Screenshots show demo data.</p>
 </footer>
 </body>

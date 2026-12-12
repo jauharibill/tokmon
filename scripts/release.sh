@@ -1,0 +1,20 @@
+#!/bin/sh
+# Build release archives for a tag: sh scripts/release.sh v0.4.0
+# Output: dist/tokmon_<version>_<os>_<arch>.tar.gz and dist/checksums.txt
+set -eu
+tag="${1:?usage: release.sh vX.Y.Z}"
+ver="${tag#v}"
+cd "$(dirname "$0")/.."
+rm -rf dist && mkdir -p dist
+for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
+  os="${target%/*}"; arch="${target#*/}"
+  name="tokmon_${ver}_${os}_${arch}"
+  mkdir -p "dist/$name"
+  CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
+    -ldflags "-s -w -X github.com/jauharibill/tokmon/internal/version.Version=$tag" \
+    -o "dist/$name/tokmon" ./cmd/tokmon
+  cp LICENSE README.md "dist/$name/"
+  tar -C dist -czf "dist/$name.tar.gz" "$name"
+  rm -rf "dist/$name"
+done
+( cd dist && shasum -a 256 *.tar.gz > checksums.txt && cat checksums.txt )

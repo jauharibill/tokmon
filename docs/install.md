@@ -23,42 +23,69 @@ Source: https://github.com/jauharibill/tokmon. Website: https://tokmon.bill.web.
 
 ```bash
 uname -sm
+brew --version 2>/dev/null | head -1 || echo "brew: not installed"
 go version 2>/dev/null || echo "go: not installed"
 command -v sqlite3 >/dev/null && echo "sqlite3: ok" || echo "sqlite3: missing"
-command -v tokmon && tokmon --help 2>&1 | head -1
+command -v tokmon && tokmon version
 ```
 
 - **OS.** tokmon is tested on **macOS**. Linux builds and should work, but is not
   tested; say so to the user. Exact Claude limits (step 6) only work on macOS.
-- **Go.** Go **1.21 or newer** is required. The module needs Go 1.27, and Go 1.21+
-  downloads that toolchain on its own.
-  - If `GOTOOLCHAIN=local` is set (check with `go env GOTOOLCHAIN`), run the install with
-    `GOTOOLCHAIN=auto` in front.
-  - If Go is missing or older than 1.21, **stop and ask the user** whether to install it.
-    On macOS with Homebrew that is `brew install go`; otherwise see https://go.dev/dl/.
 - **sqlite3.** It is only needed to read opencode's database, and is preinstalled on
   macOS. If it is missing, tokmon still works for Claude Code and Codex.
-- **tokmon already installed?** The install command in step 2 also updates it.
+- **tokmon already installed?** Update it the same way it was installed. If the path from
+  `command -v tokmon` is inside `brew --prefix`, use route A; otherwise use route B.
 
 ## 2. Install
+
+Pick **one** route.
+
+### Route A: Homebrew (no Go needed)
+
+Use this when `brew` is installed.
+
+```bash
+brew install jauharibill/tap/tokmon      # updating: brew upgrade jauharibill/tap/tokmon
+TOKMON="$(brew --prefix)/bin/tokmon"
+```
+
+### Route B: Go
+
+Use this when Go **1.21 or newer** is installed. The module needs Go 1.27, and Go 1.21+
+downloads that toolchain on its own. If `go env GOTOOLCHAIN` prints `local`, put
+`GOTOOLCHAIN=auto` in front of the install command.
 
 ```bash
 go install github.com/jauharibill/tokmon/cmd/tokmon@latest
 TOKMON="$(go env GOBIN)"; [ -n "$TOKMON" ] || TOKMON="$(go env GOPATH)/bin"; TOKMON="$TOKMON/tokmon"
-echo "$TOKMON"; ls -l "$TOKMON"
 ```
 
-Remember the absolute path in `$TOKMON`; steps 4 and 5 use it.
+If `command -v tokmon` prints nothing afterwards, the Go bin folder is not on `PATH`.
+Tell the user the line they could add to their shell profile:
+`export PATH="$PATH:$(go env GOPATH)/bin"`. Only add it yourself if they say yes.
 
-If `command -v tokmon` prints nothing, the Go bin folder is not on `PATH`. Tell the user
-the line they could add to their shell profile, for example:
+### Neither Homebrew nor Go
+
+**Stop and ask the user** which of these they want. Do not install anything yet.
+
+1. **Install Homebrew** (https://brew.sh), then use route A.
+2. **Install Go** (https://go.dev/dl/), then use route B.
+3. **Download a prebuilt binary.** Releases are at
+   https://github.com/jauharibill/tokmon/releases/latest, with archives
+   `tokmon_<version>_<darwin|linux>_<arm64|amd64>.tar.gz` and a `checksums.txt` file.
+   - Pick the archive that matches `uname -sm`.
+   - Check its SHA-256 against `checksums.txt`.
+   - Extract `tokmon` into a folder the user picks, for example `~/.local/bin`, and set
+     `TOKMON` to that path.
+
+### After any route
 
 ```bash
-export PATH="$PATH:$(go env GOPATH)/bin"
+echo "$TOKMON"; "$TOKMON" version
 ```
 
-Only add it yourself if they say yes. Everything below uses `$TOKMON`, so it works either
-way.
+Remember the absolute path in `$TOKMON`; the steps below use it, so they work even if
+tokmon is not on `PATH`.
 
 ## 3. Verify
 
@@ -135,7 +162,7 @@ Do not enable it by editing the config, and do not trigger the Keychain prompt y
 ## 7. Report to the user
 
 Tell the user:
-1. the installed path, and whether it is on `PATH`;
+1. the installed path, the version (`"$TOKMON" version`), which route you used, and whether it is on `PATH`;
 2. what step 3 showed: which sources are on, and today's call count or "no usage today";
 3. whether the MCP check in step 4 passed;
 4. which apps you registered tokmon in, if any. If you registered it, say that a new
@@ -147,9 +174,9 @@ Tell the user:
 
 ## Update and uninstall
 
-- **Update:** run step 2 again.
+- **Update:** `brew upgrade jauharibill/tap/tokmon`, or run route B again.
 - **Uninstall:**
-  1. Remove the binary: `rm "$TOKMON"`.
+  1. Remove the binary: `brew uninstall tokmon` for route A, otherwise `rm "$TOKMON"`.
   2. Remove tokmon's own config and cache, after asking the user. The config is
      `~/.config/tokmon/`. The cache is `~/Library/Caches/tokmon/` on macOS or
      `~/.cache/tokmon/` on Linux.

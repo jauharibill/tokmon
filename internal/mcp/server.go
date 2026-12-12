@@ -20,12 +20,10 @@ import (
 	"github.com/jauharibill/tokmon/internal/format"
 	"github.com/jauharibill/tokmon/internal/model"
 	"github.com/jauharibill/tokmon/internal/report"
+	"github.com/jauharibill/tokmon/internal/version"
 )
 
-const (
-	Version       = "0.4.0"
-	latestVersion = "2025-06-18"
-)
+const latestVersion = "2025-06-18"
 
 var supportedVersions = map[string]bool{"2025-06-18": true, "2025-03-26": true, "2024-11-05": true}
 
@@ -124,7 +122,7 @@ func (s *Server) handle(ctx context.Context, req request) (any, *rpcError) {
 		return map[string]any{
 			"protocolVersion": v,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
-			"serverInfo":      map[string]any{"name": "tokmon", "title": "tokmon AI usage monitor", "version": Version},
+			"serverInfo":      map[string]any{"name": "tokmon", "title": "tokmon AI usage monitor", "version": version.String()},
 			"instructions": "tokmon reports AI token usage, API-equivalent cost and usage limits for Claude Code, Codex and opencode " +
 				"on this machine. Use usage_overview for a summary with a chart image, usage_data for JSON, usage_limits for " +
 				"remaining quota, recent_calls for individual calls. Costs are list-price equivalents, not subscription bills.",

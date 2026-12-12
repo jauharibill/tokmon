@@ -42,12 +42,17 @@ before it installs Go, changes `PATH`, or registers the MCP server. If the site 
 down, point the agent at
 `https://raw.githubusercontent.com/jauharibill/tokmon/main/docs/install.md` instead.
 
-**By hand:**
+**By hand**, pick one:
 
 ```bash
-go install github.com/jauharibill/tokmon/cmd/tokmon@latest   # needs Go 1.27+
+brew install jauharibill/tap/tokmon                          # Homebrew, macOS or Linux
+go install github.com/jauharibill/tokmon/cmd/tokmon@latest   # Go 1.21+ (fetches the 1.27 toolchain)
 tokmon                                                       # open the dashboard
 ```
+
+Prebuilt binaries for macOS and Linux (arm64, amd64) are on the
+[releases page](https://github.com/jauharibill/tokmon/releases/latest), with SHA-256
+checksums. `tokmon version` prints the installed version.
 
 Or from a clone: `go build -o bin/tokmon ./cmd/tokmon`. opencode support needs the
 `sqlite3` CLI, which is preinstalled on macOS.
@@ -211,3 +216,7 @@ TOKMON_DEMO_HOME=/tmp/demo go test ./internal/demo -run Write && HOME=/tmp/demo 
 
 The website lives in `site/` (static HTML/CSS, no JS); `sh site/build.sh` assembles it
 with `docs/install.md`, `docs/MCP.md` and the screenshots. Deploy notes: `site/README.md`.
+
+## License
+
+[MIT](LICENSE)
