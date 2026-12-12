@@ -1,5 +1,7 @@
 # tokmon
 
+**[tokmon.bill.web.id](https://tokmon.bill.web.id)**
+
 A terminal dashboard for AI token usage: cost per call, usage charts and remaining
 usage limits for **Claude Code**, **Codex CLI** and **opencode**. It reads the logs
 those tools already write on your machine, so it needs no API key and sends nothing
@@ -26,6 +28,21 @@ agents and chat:
 ![Exported overview image](docs/screenshots/export-30d.png)
 
 ## Install
+
+**With an agent.** Paste this into Claude Code, Codex, opencode or any agent that can
+run commands:
+
+```text
+Read https://tokmon.bill.web.id/install.md and install tokmon.
+```
+
+(In Indonesian: `Baca https://tokmon.bill.web.id/install.md lalu install tokmon.`) The
+[guide](docs/install.md) has the agent check the machine, install, verify, and ask you
+before it installs Go, changes `PATH`, or registers the MCP server. If the site is
+down, point the agent at
+`https://raw.githubusercontent.com/jauharibill/tokmon/main/docs/install.md` instead.
+
+**By hand:**
 
 ```bash
 go install github.com/jauharibill/tokmon/cmd/tokmon@latest   # needs Go 1.27+
@@ -191,3 +208,6 @@ TOKMON_SNAPSHOT=1 go test ./internal/tui -run Snapshot -v                       
 TOKMON_SCREENSHOTS=docs/screenshots go test ./internal/tui -run Screenshots -count=1   # README images from demo data
 TOKMON_DEMO_HOME=/tmp/demo go test ./internal/demo -run Write && HOME=/tmp/demo tokmon   # try tokmon on demo data
 ```
+
+The website lives in `site/` (static HTML/CSS, no JS); `sh site/build.sh` assembles it
+with `docs/install.md`, `docs/MCP.md` and the screenshots. Deploy notes: `site/README.md`.

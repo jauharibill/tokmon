@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tokmon: AI token usage, cost and limits in your terminal</title>
+<meta name="description" content="Terminal dashboard for Claude Code, Codex and opencode usage: cost per call, charts and limits from local logs. Includes an MCP server for agents.">
+<link rel="canonical" href="https://tokmon.bill.web.id/">
+<meta name="theme-color" content="#15171C">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="tokmon">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="tokmon: AI token usage, cost and limits in your terminal">
+<meta property="og:description" content="Cost per call, charts and limits for Claude Code, Codex and opencode, read from local logs. Agents can install it and query it over MCP.">
+<meta property="og:url" content="https://tokmon.bill.web.id/">
+<meta property="og:image" content="https://tokmon.bill.web.id/assets/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="tokmon overview tab: cost cards, usage limits and cost per day by provider">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/ibm-plex-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="/"><span class="diamond" aria-hidden="true">◆</span> tokmon</a>
+  <nav aria-label="Sections">
+    <a href="#install">Install</a>
+    <a href="#agents">Agents</a>
+    <a href="#tour">Tour</a>
+    <a href="#numbers">Numbers</a>
+    <a href="https://github.com/jauharibill/tokmon">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <div class="hero-text">
+      <p class="eyebrow">Claude Code · Codex CLI · opencode</p>
+      <h1>See what your AI coding tools use, call by call.</h1>
+      <p class="lede">tokmon is a terminal dashboard for token usage, cost per call, charts and
+        usage limits. It reads the logs these tools already write on your machine. You don't
+        need an API key, and nothing is uploaded.</p>
+    </div>
+
+    <div class="paste" id="install">
+      <h2>Install it with your agent</h2>
+      <p>Paste this into Claude Code, Codex, opencode or any agent that can run commands:</p>
+      <pre class="prompt"><code>Read https://tokmon.bill.web.id/install.md and install tokmon.</code></pre>
+      <p class="alt-lang">In Indonesian:</p>
+      <pre class="prompt"><code>Baca https://tokmon.bill.web.id/install.md lalu install tokmon.</code></pre>
+      <p class="small">The <a href="/install.md">guide</a> is written for agents. It has the
+        agent check your setup, install tokmon, verify it, and ask you before it installs Go,
+        changes your <code>PATH</code> or registers the MCP server. It never uses
+        <code>sudo</code> and never reads your Keychain.</p>
+      <h3>Or install it yourself</h3>
+      <pre><code>go install github.com/jauharibill/tokmon/cmd/tokmon@latest
+tokmon</code></pre>
+      <p class="small">This needs Go 1.21 or newer, which fetches the 1.27 toolchain on its
+        own. tokmon is tested on macOS.</p>
+    </div>
+  </section>
+
+  <figure class="shot wide">
+    <img src="/assets/overview.png" width="1386" height="916"
+      alt="Overview tab: cost cards for today, 7 days, month and all time; Codex and Claude limit gauges; cost per day stacked by provider">
+    <figcaption>Overview: cost cards, limit gauges and cost per day by provider. All
+      screenshots use made-up demo data.</figcaption>
+  </figure>
+
+  <section class="block">
+    <h2><span class="num">01</span> What it reads</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Tool</th><th>Local log</th><th>What tokmon reads</th></tr></thead>
+        <tbody>
+          <tr><td><span class="dot cc"></span>Claude Code</td><td><code>~/.claude/projects/**/*.jsonl</code></td><td>Tokens per response, including 5m/1h cache writes, fast mode and subagents</td></tr>
+          <tr><td><span class="dot cx"></span>Codex CLI</td><td><code>~/.codex/sessions/**/*.jsonl</code></td><td>Tokens per response, plus the 5-hour and weekly limits Codex records</td></tr>
+          <tr><td><span class="dot oc"></span>opencode</td><td><code>~/.local/share/opencode/opencode.db</code></td><td>Assistant messages, read-only through <code>sqlite3</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Only changed files are re-parsed, so the dashboard stays current every 5 seconds.
+      You can switch each source on or off with <code>tokmon sources</code> or the
+      <kbd>S</kbd> key.</p>
+  </section>
+
+  <section class="block" id="tour">
+    <h2><span class="num">02</span> Four tabs, one range</h2>
+    <p>The range in the header (today, 7d, 30d, 90d, all) applies to every tab and chart.
+      Every chart labels its axes and starts at zero.</p>
+    <div class="grid">
+      <figure class="shot">
+        <img src="/assets/charts.png" width="1386" height="916" loading="lazy"
+          alt="Charts tab: one panel per provider with tokens per hour and cost per day">
+        <figcaption><b>Charts.</b> One panel per provider, each on its own scale. Use the
+          arrow keys to pick a day or an hour and see its exact cost, tokens and call count.</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="/assets/calls.png" width="1386" height="916" loading="lazy"
+          alt="Calls tab: table of calls with time, provider, model, project, token columns and cost">
+        <figcaption><b>Calls.</b> Every request with its model, project, input, cache and
+          output tokens, and cost. You can filter, sort and open the details of a call.</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="/assets/breakdown.png" width="1386" height="916" loading="lazy"
+          alt="Breakdown tab: usage by model and by project">
+        <figcaption><b>Breakdown.</b> Cost, tokens and cache hit rate by model and by project.</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="/assets/menu.png" width="1386" height="916" loading="lazy"
+          alt="Menu overlay with range, provider, sources, Claude limits, export and diagnostics">
+        <figcaption><b>Menu</b> (<kbd>m</kbd>). Range, provider, sources, Claude limits,
+          export and diagnostics. Settings you change here are saved.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="block" id="agents">
+    <h2><span class="num">03</span> Ask your agent, get the chart</h2>
+    <div class="split">
+      <div>
+        <p><code>tokmon mcp</code> is an MCP server with four read-only tools. Ask
+          <em>"how much AI usage this week? show the chart"</em> in Claude Code, Claude
+          Desktop, Codex, opencode or Hermes, and you get a summary and this image. Through
+          Hermes it also arrives in Slack or Telegram.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Tool</th><th>Returns</th></tr></thead>
+            <tbody>
+              <tr><td><code>usage_overview</code></td><td>Text summary and the dashboard image</td></tr>
+              <tr><td><code>usage_data</code></td><td>The same report as JSON</td></tr>
+              <tr><td><code>usage_limits</code></td><td>Claude and Codex limit windows and reset times</td></tr>
+              <tr><td><code>recent_calls</code></td><td>The latest calls with model, tokens and cost</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <pre><code>claude mcp add -s user tokmon -- "$(go env GOPATH)/bin/tokmon" mcp
+hermes mcp add tokmon -- "$(go env GOPATH)/bin/tokmon" mcp</code></pre>
+        <p class="small">The server never reads the Keychain on its own, and project paths
+          are left out unless you ask for them. The <a href="/mcp.md">MCP tutorial</a> covers
+          every client, a manual test, example prompts and troubleshooting.</p>
+        <p class="small">You can also make the image without an agent:
+          <code>tokmon export --format png --range 30d</code>. Text and JSON exports are
+          available too.</p>
+      </div>
+      <figure class="shot">
+        <img src="/assets/export-30d.png" width="1200" height="1266" loading="lazy"
+          alt="Exported overview image: cost and tokens per day stacked by provider, totals, limits and top models">
+        <figcaption>What <code>usage_overview</code> and <code>tokmon export --format png</code>
+          produce.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="block" id="numbers">
+    <h2><span class="num">04</span> Reading the numbers</h2>
+    <dl class="facts">
+      <div><dt>Cost</dt><dd>The API-equivalent cost: list price × tokens. On a Claude
+        Pro/Max or ChatGPT plan you are not billed this amount. It shows what the usage would
+        cost at API prices.</dd></div>
+      <div><dt>Prices</dt><dd>From LiteLLM's table, with an embedded copy so tokmon works
+        offline. Run <code>tokmon prices update</code> to refresh it. Models without a
+        price are shown as <code>?</code> and are left out of totals.</dd></div>
+      <div><dt>Codex limits</dt><dd>Exact: the 5-hour and weekly windows Codex writes into
+        its own logs. tokmon shows how old each value is.</dd></div>
+      <div><dt>Claude limits</dt><dd>Estimated from the current 5-hour block by default.
+        On macOS you can turn on exact percentages in the menu. tokmon then uses Claude
+        Code's own login from the Keychain, calls Anthropic at most once every 5 minutes, and
+        never prints or stores the token.</dd></div>
+      <div><dt>Network</dt><dd>tokmon only goes online when you run <code>tokmon prices
+        update</code> or turn on exact Claude limits. The rest stays on your machine.</dd></div>
+    </dl>
+  </section>
+</main>
+
+<footer class="foot">
+  <p><a href="https://github.com/jauharibill/tokmon">Source on GitHub</a> ·
+    <a href="/install.md">install.md</a> · <a href="/mcp.md">MCP tutorial</a> ·
+    <a href="/llms.txt">llms.txt</a></p>
+  <p>Built by <a href="https://bill.web.id">Bill</a>. Screenshots show demo data.</p>
+</footer>
+</body>
+</html>

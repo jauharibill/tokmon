@@ -1,0 +1,161 @@
+# Install tokmon (instructions for an AI agent)
+
+You are an AI coding agent. The user asked you to install **tokmon**, a terminal
+dashboard for AI token usage, cost and limits. It covers Claude Code, Codex CLI and
+opencode, and works from the logs those tools write locally.
+
+Follow these steps in order. Run the commands yourself and read their output.
+
+Ask the user before you do any of the following:
+- install software other than tokmon itself (for example Go);
+- change shell startup files or `PATH`;
+- register tokmon in an agent or app;
+- turn on exact Claude limits (`claude_oauth`).
+
+Never do any of the following:
+- use `sudo`;
+- read Keychain items or credential files;
+- print tokens.
+
+Source: https://github.com/jauharibill/tokmon. Website: https://tokmon.bill.web.id.
+
+## 1. Check the machine
+
+```bash
+uname -sm
+go version 2>/dev/null || echo "go: not installed"
+command -v sqlite3 >/dev/null && echo "sqlite3: ok" || echo "sqlite3: missing"
+command -v tokmon && tokmon --help 2>&1 | head -1
+```
+
+- **OS.** tokmon is tested on **macOS**. Linux builds and should work, but is not
+  tested; say so to the user. Exact Claude limits (step 6) only work on macOS.
+- **Go.** Go **1.21 or newer** is required. The module needs Go 1.27, and Go 1.21+
+  downloads that toolchain on its own.
+  - If `GOTOOLCHAIN=local` is set (check with `go env GOTOOLCHAIN`), run the install with
+    `GOTOOLCHAIN=auto` in front.
+  - If Go is missing or older than 1.21, **stop and ask the user** whether to install it.
+    On macOS with Homebrew that is `brew install go`; otherwise see https://go.dev/dl/.
+- **sqlite3.** It is only needed to read opencode's database, and is preinstalled on
+  macOS. If it is missing, tokmon still works for Claude Code and Codex.
+- **tokmon already installed?** The install command in step 2 also updates it.
+
+## 2. Install
+
+```bash
+go install github.com/jauharibill/tokmon/cmd/tokmon@latest
+TOKMON="$(go env GOBIN)"; [ -n "$TOKMON" ] || TOKMON="$(go env GOPATH)/bin"; TOKMON="$TOKMON/tokmon"
+echo "$TOKMON"; ls -l "$TOKMON"
+```
+
+Remember the absolute path in `$TOKMON`; steps 4 and 5 use it.
+
+If `command -v tokmon` prints nothing, the Go bin folder is not on `PATH`. Tell the user
+the line they could add to their shell profile, for example:
+
+```bash
+export PATH="$PATH:$(go env GOPATH)/bin"
+```
+
+Only add it yourself if they say yes. Everything below uses `$TOKMON`, so it works either
+way.
+
+## 3. Verify
+
+None of these commands touch the Keychain or the network.
+
+```bash
+"$TOKMON" sources                                  # which sources are on
+"$TOKMON" export --format text --range today       # today's usage as plain text
+```
+
+The first command lists `claude-code`, `codex` and `opencode` with on/off. The second
+prints a summary starting with `tokmon · all providers · today`.
+
+Zero calls is fine if the user has not used those tools on this machine today. Try
+`--range 7d` to check further back.
+
+Do **not** run `tokmon doctor` or `tokmon --claude-oauth` as part of the install. If exact
+Claude limits are turned on, those commands read the macOS Keychain and a password
+prompt appears.
+
+## 4. Check the MCP server
+
+tokmon can be an MCP server, so agents can ask it for usage and a chart. Check that it
+answers:
+
+```bash
+printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"install-check","version":"1"}}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+| "$TOKMON" mcp | cut -c1-120
+```
+
+Expect two JSON lines:
+1. the first contains `"serverInfo"` and `"tokmon"`;
+2. the second lists the tools `usage_overview`, `usage_data`, `usage_limits` and
+   `recent_calls`.
+
+## 5. Register the MCP server (ask first)
+
+Ask the user which of these they want; do not register in apps they did not choose.
+Always use the absolute path in `$TOKMON`, because agents often start servers without the
+user's `PATH`.
+
+| App | Command or config |
+|---|---|
+| Claude Code | `claude mcp add -s user tokmon -- "$TOKMON" mcp` |
+| Hermes (Slack/Telegram) | `printf 'y\n' \| hermes mcp add tokmon -- "$TOKMON" mcp`, then `hermes mcp test tokmon` |
+| Codex CLI | append to `~/.codex/config.toml`: `[mcp_servers.tokmon]`, `command = "<TOKMON>"`, `args = ["mcp"]` |
+| opencode | in `~/.config/opencode/opencode.json`, under `"mcp"`: `"tokmon": {"type": "local", "command": ["<TOKMON>", "mcp"], "enabled": true}` |
+| Claude Desktop | in `~/Library/Application Support/Claude/claude_desktop_config.json`, under `"mcpServers"`: `"tokmon": {"command": "<TOKMON>", "args": ["mcp"]}`, then restart the app |
+
+Replace `<TOKMON>` with the actual path, not the variable name.
+
+When editing a JSON or TOML file:
+- read it first;
+- merge into what is already there, never overwrite other servers;
+- keep the file valid.
+
+If `tokmon` is already registered, leave it as it is unless the path is wrong.
+
+## 6. Optional: exact Claude limits (macOS, ask first)
+
+By default tokmon *estimates* the Claude 5-hour limit from the logs. For exact
+percentages, tokmon can read Claude Code's own login from the macOS Keychain and ask
+Anthropic's usage endpoint.
+
+This is the user's decision, and **the user turns it on themselves**:
+- open the dashboard with `tokmon`, press `m`, and choose *Claude limits*;
+- macOS then asks for Keychain access, and the user can choose *Always Allow*.
+
+Do not enable it by editing the config, and do not trigger the Keychain prompt yourself.
+
+## 7. Report to the user
+
+Tell the user:
+1. the installed path, and whether it is on `PATH`;
+2. what step 3 showed: which sources are on, and today's call count or "no usage today";
+3. whether the MCP check in step 4 passed;
+4. which apps you registered tokmon in, if any. If you registered it, say that a new
+   session or a restart of that app may be needed;
+5. how to use it:
+   - `tokmon` opens the dashboard: `m` is the menu, `?` shows the keys, `q` quits;
+   - `tokmon export --format png --range 7d` writes a chart image and prints its path;
+   - in an agent, ask "how much AI usage this week? show the chart".
+
+## Update and uninstall
+
+- **Update:** run step 2 again.
+- **Uninstall:**
+  1. Remove the binary: `rm "$TOKMON"`.
+  2. Remove tokmon's own config and cache, after asking the user. The config is
+     `~/.config/tokmon/`. The cache is `~/Library/Caches/tokmon/` on macOS or
+     `~/.cache/tokmon/` on Linux.
+  3. Unregister it from each app (`claude mcp remove -s user tokmon`,
+     `hermes mcp remove tokmon`, or delete the `tokmon` entry from the config file).
+- **tokmon only reads other tools' logs**, so uninstalling it never touches
+  Claude Code, Codex or opencode data.
+
+More: the MCP tutorial at https://github.com/jauharibill/tokmon/blob/main/docs/MCP.md.

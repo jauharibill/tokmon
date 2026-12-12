@@ -1,0 +1,31 @@
+# tokmon.bill.web.id
+
+Landing page for tokmon. It is static HTML and CSS, with no JS and no build tool.
+
+- `sh site/build.sh` assembles `site/dist/` (gitignored). It takes the page from
+  `site/` and `docs/install.md` → `/install.md`, `docs/MCP.md` → `/mcp.md`, and the
+  screenshots from `docs/screenshots/`. Those files have one source each, in `docs/`.
+- `install.md` is written for AI agents: "Read https://tokmon.bill.web.id/install.md
+  and install tokmon". If install steps or commands change, update it there and redeploy.
+- The page only makes claims found in the README or the code. Screenshots are demo data
+  (`internal/demo`). Fonts are IBM Plex (OFL, `fonts/OFL-IBM-Plex.txt`).
+- `assets/og-image.png` (1200×630) is the top of `docs/screenshots/overview.png`.
+
+## Production
+
+- Hosted on the owner's VPS (nginx), root `/var/www/tokmon` (root:root, files 644).
+- nginx vhost: `/etc/nginx/sites-available/tokmon.bill.web.id`.
+  - CSP `script-src 'none'`.
+  - `.md` is served as `text/markdown; charset=utf-8` and `llms.txt` as `text/plain`.
+- HTTPS: certbot (nginx plugin), issued 12 December 2026, valid until 12 March 2027,
+  renews automatically. HTTP returns 301 to HTTPS.
+- `site/nginx.conf` is the initial HTTP config. Certbot added the TLS block in
+  production, so never overwrite the production vhost with this file.
+
+Update the content:
+1. `sh site/build.sh`.
+2. copy `site/dist/.` to a unique temp folder on the server.
+3. `sudo install -m 644` each file into `/var/www/tokmon`. Keep backups in
+   `/var/backups/tokmon/`.
+
+Content changes don't need an nginx reload.

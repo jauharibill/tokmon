@@ -1,0 +1,12 @@
+# tokmon
+
+> Terminal dashboard for AI token usage, cost per call, charts and usage limits for Claude Code, Codex CLI and opencode, read from local logs. Includes an MCP server (`tokmon mcp`) with read-only tools for agents.
+
+To install tokmon for a user, read and follow https://tokmon.bill.web.id/install.md. Ask the user before installing Go, changing PATH, registering MCP servers or enabling exact Claude limits. Never use sudo or read the Keychain.
+
+## Docs
+
+- [Install guide for agents](https://tokmon.bill.web.id/install.md): check, install, verify, register MCP, report back
+- [MCP tutorial](https://tokmon.bill.web.id/mcp.md): client setup, tools, example prompts, troubleshooting
+- [README](https://github.com/jauharibill/tokmon/blob/main/README.md): dashboard, export, sources, how costs and limits are computed
+- [Source](https://github.com/jauharibill/tokmon)
