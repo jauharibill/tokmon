@@ -476,7 +476,7 @@ func (m Model) viewDiag() string {
 	var b strings.Builder
 	b.WriteString(title.Render("Diagnostics") + dim.Render("  (the access token is never shown)") + "\n")
 	if m.diagBusy {
-		b.WriteString("\n" + warnStyle.Render("running… (macOS may ask to allow keychain access)") + "\n")
+		b.WriteString("\n" + m.spinView() + warnStyle.Render("running… (macOS may ask to allow keychain access)") + "\n")
 	}
 	w := min(110, max(60, m.w-12))
 	group := ""

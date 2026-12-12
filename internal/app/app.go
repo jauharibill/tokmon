@@ -248,6 +248,14 @@ func (a *App) OAuthShared() (fetched, next time.Time) {
 	return sh.FetchedAt, next
 }
 
+// OAuthFetching reports whether this process is calling the Claude usage
+// endpoint right now (including a wait on a keychain prompt).
+func (a *App) OAuthFetching() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.fetching
+}
+
 // RetryOAuth forgets the last result so the next Limits call fetches again
 // (also after a keychain failure, which is not retried on its own).
 func (a *App) RetryOAuth() {

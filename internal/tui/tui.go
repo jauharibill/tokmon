@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/table"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -81,6 +82,9 @@ type Model struct {
 	toastAt  time.Time
 	oauthErr error
 	upd      updates
+
+	spin     spinner.Model // animated while busy() (log scan, refresh, OAuth fetch, diagnostics)
+	spinning bool          // a spinner tick is in flight
 }
 
 // Run starts the dashboard.
@@ -111,6 +115,7 @@ func newModel(a *app.App) Model {
 	m := Model{
 		a: a, filter: ti, table: t, rangeIdx: 1, loading: true, firstLoad: true,
 		evs: a.Store.Events(), providers: []string{""}, numInput: ni,
+		spin: spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(warnStyle)), spinning: true,
 	}
 	m.upd.plan = update.Detect()
 	m.upd.st = update.Load()
@@ -131,7 +136,7 @@ func tick() tea.Cmd {
 }
 
 func (m Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{refreshCmd(m.a), tick(), updateTick()}
+	cmds := []tea.Cmd{refreshCmd(m.a), tick(), updateTick(), m.spin.Tick}
 	if m.a.UpdateCheckEnabled() {
 		cmds = append(cmds, checkUpdateCmd(false, false))
 	}
@@ -165,7 +170,40 @@ func (m Model) since(now time.Time) time.Time {
 	return agg.DayStart(now).AddDate(0, 0, -(r.days - 1))
 }
 
+// busy reports work the user is waiting on; the spinner runs only then.
+func (m Model) busy() bool {
+	return m.loading || m.diagBusy || (m.a != nil && m.a.OAuthFetching())
+}
+
+// spinView is the current spinner frame followed by a space, or "" when the
+// model was built without a spinner (tests).
+func (m Model) spinView() string {
+	if len(m.spin.Spinner.Frames) == 0 {
+		return ""
+	}
+	return m.spin.View() + " "
+}
+
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if t, ok := msg.(spinner.TickMsg); ok {
+		if !m.busy() { // idle: drop the tick so the animation stops
+			m.spinning = false
+			return m, nil
+		}
+		var cmd tea.Cmd
+		m.spin, cmd = m.spin.Update(t)
+		return m, cmd
+	}
+	tm, cmd := m.update(msg)
+	nm, ok := tm.(Model)
+	if !ok || nm.spinning || !nm.busy() || len(nm.spin.Spinner.Frames) == 0 {
+		return tm, cmd
+	}
+	nm.spinning = true
+	return nm, tea.Batch(cmd, nm.spin.Tick)
+}
+
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
@@ -384,9 +422,9 @@ func (m Model) viewHeader() string {
 	status := "updated " + m.updated.Format("15:04:05")
 	switch {
 	case m.firstLoad:
-		status = warnStyle.Render("scanning logs…")
+		status = m.spinView() + warnStyle.Render("scanning logs…")
 	case m.loading:
-		status = dim.Render("refreshing…")
+		status = m.spinView() + dim.Render("refreshing…")
 	}
 	left := title.Render("◆ tokmon ") + strings.Join(tabs, "")
 	srcs := ""
@@ -486,7 +524,7 @@ func (m Model) viewOverview() string {
 func (m Model) viewLimits(now time.Time) string {
 	if len(m.limits) == 0 {
 		if m.firstLoad {
-			return dim.Render("  reading…")
+			return "  " + m.spinView() + warnStyle.Render("fetching usage limits…") + dim.Render(" (scanning logs on first run can take a while)")
 		}
 		return dim.Render("  no limit data")
 	}
@@ -530,6 +568,8 @@ func (m Model) viewLimits(now time.Time) string {
 	if m.a.OAuthEnabled() && m.a.SourceEnabled("claude-code") {
 		fetched, next := m.a.OAuthShared()
 		switch {
+		case m.a.OAuthFetching():
+			b.WriteString("  " + m.spinView() + warnStyle.Render("Claude OAuth: fetching exact limits…") + dim.Render(" (macOS may ask to allow keychain access)") + "\n")
 		case m.oauthErr != nil:
 			fallback := "showing estimate"
 			if !fetched.IsZero() {
@@ -538,7 +578,7 @@ func (m Model) viewLimits(now time.Time) string {
 			b.WriteString("  " + badStyle.Render(format.Trunc("✗ Claude OAuth: "+m.oauthErr.Error(), max(20, m.w-40))) +
 				dim.Render("  → "+fallback+" · m → Diagnostics") + "\n")
 		case fetched.IsZero():
-			b.WriteString("  " + warnStyle.Render("Claude OAuth: checking… (macOS may ask to allow keychain access)") + "\n")
+			b.WriteString("  " + m.spinView() + warnStyle.Render("Claude OAuth: checking… (macOS may ask to allow keychain access)") + "\n")
 		default:
 			b.WriteString("  " + okStyle.Render("✓ Claude OAuth") + dim.Render(" exact limits · fetched "+fetched.Local().Format("15:04:05")+
 				" · next "+next.Local().Format("15:04")+" (one call per "+m.a.OAuthInterval().String()+" across all tokmon processes)") + "\n")
