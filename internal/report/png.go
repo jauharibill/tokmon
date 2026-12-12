@@ -37,6 +37,8 @@ var (
 		"claude-code": hex("#D97757"),
 		"codex":       hex("#10A37F"),
 		"opencode":    hex("#4F8EF7"),
+		"pi":          hex("#B07CF0"),
+		"omp":         hex("#3CC6C6"),
 	}
 	fallbackCols = []color.RGBA{hex("#B07CF0"), hex("#E0A030"), hex("#3CC6C6"), hex("#E86A9A")}
 )

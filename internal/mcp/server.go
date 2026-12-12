@@ -167,7 +167,7 @@ func textBlock(s string) map[string]any { return map[string]any{"type": "text", 
 var (
 	rangeProp = map[string]any{"type": "string", "enum": agg.RangeNames, "default": "7d",
 		"description": "Time span: today (per hour), 7d/30d/90d (per day) or all (since the first call)."}
-	providerProp = map[string]any{"type": "string", "enum": []string{"", "claude-code", "codex", "opencode"}, "default": "",
+	providerProp = map[string]any{"type": "string", "enum": []string{"", "claude-code", "codex", "opencode", "pi", "omp"}, "default": "",
 		"description": "Only this provider; empty for all."}
 	projectsProp = map[string]any{"type": "boolean", "default": false,
 		"description": "Include per-project breakdown. Project paths can name clients: only set when the user asks for projects."}
@@ -245,7 +245,7 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (ma
 		if n, ok := app.SourceName(a.Provider); ok {
 			a.Provider = n
 		} else {
-			return nil, fmt.Errorf("unknown provider %q (use claude-code, codex or opencode)", a.Provider)
+			return nil, fmt.Errorf("unknown provider %q (use claude-code, codex, opencode, pi or omp)", a.Provider)
 		}
 	}
 	rng, err := agg.NormalizeRange(a.Range)

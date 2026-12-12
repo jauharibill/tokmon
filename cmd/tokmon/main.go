@@ -31,7 +31,7 @@ Usage:
                              usage report for agents, scripts and chat (png: dashboard image)
   tokmon mcp                 MCP server on stdio (tools: usage overview with chart image, usage data, limits, calls)
   tokmon sources             show which sources are on
-  tokmon sources on|off <claude|codex|opencode>...   switch sources (saved to config)
+  tokmon sources on|off <claude|codex|opencode|pi|omp>...   switch sources (saved to config)
   tokmon sources toggle <name>...                    flip sources (saved to config)
   tokmon update [--check]    install the latest release the way tokmon was installed
   tokmon update --auto on|off   daily update check (on by default)
@@ -80,7 +80,7 @@ func main() {
 	provider := fs.String("provider", "", "only this provider: claude-code, codex, opencode")
 	oauth := fs.Bool("claude-oauth", false, "EXPERIMENTAL: read exact Claude limits via the OAuth usage endpoint (token read from Keychain)")
 	noCache := fs.Bool("no-cache", false, "ignore and do not write the parse cache")
-	sources := fs.String("sources", "", "only read these sources this run, comma-separated: claude,codex,opencode (not saved; see `tokmon sources`)")
+	sources := fs.String("sources", "", "only read these sources this run, comma-separated: claude,codex,opencode,pi,omp (not saved; see `tokmon sources`)")
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, usage)
 		fs.PrintDefaults()
@@ -172,7 +172,7 @@ func sourcesCmd(args []string) int {
 	if len(args) > 0 {
 		verb := args[0]
 		if (verb != "on" && verb != "off" && verb != "toggle") || len(args) < 2 {
-			fmt.Fprintln(os.Stderr, "usage: tokmon sources [on|off|toggle <claude|codex|opencode>...]")
+			fmt.Fprintln(os.Stderr, "usage: tokmon sources [on|off|toggle <claude|codex|opencode|pi|omp>...]")
 			return 2
 		}
 		names, err := app.ParseSources(strings.Join(args[1:], ","))
@@ -208,7 +208,7 @@ func exportCmd(args []string) int {
 	provider := fs.String("provider", "", "only this provider: claude-code, codex, opencode")
 	projects := fs.Bool("projects", false, "include the per-project breakdown (project paths may name clients)")
 	out := fs.String("out", "", "output file; default stdout (png: saved under the cache dir, path printed)")
-	sources := fs.String("sources", "", "only these sources this run: claude,codex,opencode")
+	sources := fs.String("sources", "", "only these sources this run: claude,codex,opencode,pi,omp")
 	_ = fs.Parse(args)
 
 	rng, err := agg.NormalizeRange(*rangeF)

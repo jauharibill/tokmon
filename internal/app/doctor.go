@@ -53,6 +53,8 @@ func (a *App) diagnose(ctx context.Context, forceOAuth bool) []Check {
 	for _, s := range []struct{ src, name, dir string }{
 		{"claude-code", "Claude Code logs", filepath.Join(home, ".claude", "projects")},
 		{"codex", "Codex logs", filepath.Join(home, ".codex", "sessions")},
+		{"pi", "pi logs", filepath.Join(home, ".pi", "agent", "sessions")},
+		{"omp", "omp logs", filepath.Join(home, ".omp", "agent", "sessions")},
 	} {
 		if off(s.src, s.name) {
 			continue
@@ -71,6 +73,15 @@ func (a *App) diagnose(ctx context.Context, forceOAuth bool) []Check {
 		add("sources", "opencode", "fail", "sqlite3 CLI not on PATH")
 	} else {
 		add("sources", "opencode", "ok", db)
+	}
+	// These tools keep logs, but no token counts, so they cannot be monitored.
+	for _, s := range []struct{ name, dir string }{
+		{"Qwen Code logs", filepath.Join(home, ".qwen")},
+		{"Qoder logs", filepath.Join(home, ".qoder")},
+	} {
+		if _, err := os.Stat(s.dir); err == nil {
+			add("sources", s.name, "off", "not monitored: "+s.dir+" records no token usage")
+		}
 	}
 	for _, e := range a.Store.Errs() {
 		add("sources", "read error", "warn", e.Error())

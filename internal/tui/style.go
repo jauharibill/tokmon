@@ -20,6 +20,8 @@ var (
 		"claude-code": lipgloss.Color("#D97757"),
 		"codex":       lipgloss.Color("#10A37F"),
 		"opencode":    lipgloss.Color("#4F8EF7"),
+		"pi":          lipgloss.Color("#B07CF0"),
+		"omp":         lipgloss.Color("#3CC6C6"),
 	}
 )
 

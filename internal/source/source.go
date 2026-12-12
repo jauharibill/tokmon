@@ -33,6 +33,8 @@ func All(home string) []Source {
 		NewClaude(home),
 		NewCodex(home),
 		NewOpencode(home),
+		NewPi(home),
+		NewOmp(home),
 	}
 }
 
