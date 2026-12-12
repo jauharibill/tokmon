@@ -174,7 +174,13 @@ Tell the user:
 
 ## Update and uninstall
 
-- **Update:** `brew upgrade jauharibill/tap/tokmon`, or run route B again.
+- **Update:** run `"$TOKMON" update`. It installs the latest release the same way
+  tokmon was installed, and `"$TOKMON" update --check` only reports. If the installed
+  version does not know `update` yet (v0.4.0), use `brew upgrade jauharibill/tap/tokmon`
+  or run route B again.
+- **Update check:** tokmon checks GitHub for a new release once a day. That is one GET
+  request, and it sends no usage data. If the user wants it off, run
+  `"$TOKMON" update --auto off`.
 - **Uninstall:**
   1. Remove the binary: `brew uninstall tokmon` for route A, otherwise `rm "$TOKMON"`.
   2. Remove tokmon's own config and cache, after asking the user. The config is

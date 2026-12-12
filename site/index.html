@@ -201,8 +201,12 @@ hermes mcp add tokmon -- "$(go env GOPATH)/bin/tokmon" mcp</code></pre>
         On macOS you can turn on exact percentages in the menu. tokmon then uses Claude
         Code's own login from the Keychain, calls Anthropic at most once every 5 minutes, and
         never prints or stores the token.</dd></div>
-      <div><dt>Network</dt><dd>tokmon only goes online when you run <code>tokmon prices
-        update</code> or turn on exact Claude limits. The rest stays on your machine.</dd></div>
+      <div><dt>Network</dt><dd>Your usage never leaves your machine. tokmon goes online to
+        update prices when you ask, for exact Claude limits if you turn them on, and once a
+        day to check for a new release. You can turn that check off.</dd></div>
+      <div><dt>Updates</dt><dd>When a new release is out, press <kbd>m</kbd> → Updates or
+        run <code>tokmon update</code>. tokmon reinstalls itself the way you installed it:
+        Homebrew, <code>go install</code>, or a binary checked against its SHA-256.</dd></div>
     </dl>
   </section>
 </main>

@@ -17,6 +17,7 @@ import (
 	"github.com/jauharibill/tokmon/internal/app"
 	"github.com/jauharibill/tokmon/internal/format"
 	"github.com/jauharibill/tokmon/internal/model"
+	"github.com/jauharibill/tokmon/internal/update"
 )
 
 const refreshEvery = 5 * time.Second
@@ -79,12 +80,19 @@ type Model struct {
 	toastBad bool
 	toastAt  time.Time
 	oauthErr error
+	upd      updates
 }
 
 // Run starts the dashboard.
 func Run(a *app.App) error {
-	_, err := tea.NewProgram(newModel(a), tea.WithAltScreen()).Run()
-	return err
+	fm, err := tea.NewProgram(newModel(a), tea.WithAltScreen()).Run()
+	if err != nil {
+		return err
+	}
+	if m, ok := fm.(Model); ok && m.upd.restart && m.upd.restartExe != "" {
+		return restart(m.upd.restartExe)
+	}
+	return nil
 }
 
 func newModel(a *app.App) Model {
@@ -104,6 +112,8 @@ func newModel(a *app.App) Model {
 		a: a, filter: ti, table: t, rangeIdx: 1, loading: true, firstLoad: true,
 		evs: a.Store.Events(), providers: []string{""}, numInput: ni,
 	}
+	m.upd.plan = update.Detect()
+	m.upd.st = update.Load()
 	m.syncProviders()
 	return m
 }
@@ -120,7 +130,13 @@ func tick() tea.Cmd {
 	return tea.Tick(refreshEvery, func(t time.Time) tea.Msg { return tickMsg(t) })
 }
 
-func (m Model) Init() tea.Cmd { return tea.Batch(refreshCmd(m.a), tick()) }
+func (m Model) Init() tea.Cmd {
+	cmds := []tea.Cmd{refreshCmd(m.a), tick(), updateTick()}
+	if m.a.UpdateCheckEnabled() {
+		cmds = append(cmds, checkUpdateCmd(false, false))
+	}
+	return tea.Batch(cmds...)
+}
 
 func (m *Model) syncProviders() {
 	ps := append([]string{""}, agg.Providers(m.evs)...)
@@ -174,6 +190,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.rebuildCalls()
 		m.setToast(fmt.Sprintf("prices updated: %d models, all calls re-priced", msg.n), false)
 		return m, nil
+	case updateTickMsg, updateCheckedMsg, updateInstalledMsg:
+		return m, m.handleUpdate(msg)
 	case diagMsg:
 		m.diag, m.diagBusy = msg.checks, false
 		return m, nil
@@ -372,7 +390,7 @@ func (m Model) viewHeader() string {
 	if on := m.enabledSources(); on < len(app.SourceNames) {
 		srcs = dim.Render("sources ") + warnStyle.Render(fmt.Sprintf("%d/%d", on, len(app.SourceNames))) + "  "
 	}
-	right := srcs + dim.Render("range ") + bold.Render(ranges[m.rangeIdx].name) +
+	right := m.updateBadge() + srcs + dim.Render("range ") + bold.Render(ranges[m.rangeIdx].name) +
 		dim.Render("  provider ") + providerStyle(prov).Bold(true).Render(prov) + "  " + status
 	gap := m.w - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {

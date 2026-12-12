@@ -25,6 +25,8 @@ import (
 	"github.com/jauharibill/tokmon/internal/app"
 	"github.com/jauharibill/tokmon/internal/demo"
 	"github.com/jauharibill/tokmon/internal/report"
+	"github.com/jauharibill/tokmon/internal/update"
+	"github.com/jauharibill/tokmon/internal/version"
 )
 
 // TestScreenshots renders README screenshots from made-up demo data:
@@ -51,7 +53,12 @@ func TestScreenshots(t *testing.T) {
 	lipgloss.SetHasDarkBackground(true)
 
 	a := app.New(app.Options{NoCache: true})
-	var m tea.Model = newModel(a)
+	oldV := version.Version
+	version.Version = "v0.4.1" // a release build, up to date (no network in tests)
+	defer func() { version.Version = oldV }()
+	nm := newModel(a)
+	nm.upd.st = update.State{Latest: version.Version, CheckedAt: now}
+	var m tea.Model = nm
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 150, Height: 44})
 	m, _ = m.Update(refreshCmd(a)())
 	key := func(k string) {

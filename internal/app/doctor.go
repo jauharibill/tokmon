@@ -22,6 +22,10 @@ type Check struct {
 // Diagnose inspects every data source and, when enabled or forced, the
 // Claude OAuth chain. It never returns secrets.
 func (a *App) Diagnose(ctx context.Context, forceOAuth bool) []Check {
+	return append(a.diagnose(ctx, forceOAuth), a.updateChecks(ctx)...)
+}
+
+func (a *App) diagnose(ctx context.Context, forceOAuth bool) []Check {
 	home, _ := os.UserHomeDir()
 	var cs []Check
 	add := func(g, n, st, d string) { cs = append(cs, Check{g, n, st, d}) }

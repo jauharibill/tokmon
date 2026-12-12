@@ -8,6 +8,7 @@ require (
 	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/muesli/termenv v0.16.0
 	golang.org/x/image v0.49.0
+	golang.org/x/mod v0.44.0
 )
 
 require (

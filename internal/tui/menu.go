@@ -41,10 +41,11 @@ var (
 
 // menuItem is one row of the menu. act gets dir 0 for enter, -1/+1 for ←/→.
 type menuItem struct {
-	label string
-	value func(m Model) string
-	hint  string
-	act   func(m *Model, dir int) tea.Cmd
+	label  string
+	value  func(m Model) string
+	hint   string
+	hintFn func(m Model) string // overrides hint when set
+	act    func(m *Model, dir int) tea.Cmd
 }
 
 func cycle(i, n, dir int) int {
@@ -220,6 +221,7 @@ func menuItems() []menuItem {
 				}
 			},
 		},
+		updatesItem(),
 		{
 			label: "Export overview",
 			value: func(m Model) string { return "PNG + JSON · " + ranges[m.rangeIdx].name },
@@ -405,6 +407,9 @@ func (m Model) viewMenu() string {
 		}
 	}
 	hint := items[m.menuIdx].hint
+	if f := items[m.menuIdx].hintFn; f != nil {
+		hint = f(m)
+	}
 	if items[m.menuIdx].label == "Claude limits" && m.a.OAuthEnabled() {
 		if m.oauthErr != nil {
 			hint = "Last error: " + m.oauthErr.Error() + " · ←→ switch to estimate · Diagnostics for details"

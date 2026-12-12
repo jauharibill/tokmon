@@ -33,6 +33,8 @@ Usage:
   tokmon sources             show which sources are on
   tokmon sources on|off <claude|codex|opencode>...   switch sources (saved to config)
   tokmon sources toggle <name>...                    flip sources (saved to config)
+  tokmon update [--check]    install the latest release the way tokmon was installed
+  tokmon update --auto on|off   daily update check (on by default)
   tokmon version             print the version
 
 Sources: Claude Code (~/.claude/projects), Codex (~/.codex/sessions),
@@ -64,6 +66,9 @@ func main() {
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "mcp" {
 		os.Exit(mcpCmd(os.Args[2:]))
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "update" {
+		os.Exit(updateCmd(os.Args[2:]))
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "sources" {
 		os.Exit(sourcesCmd(os.Args[2:]))
@@ -114,6 +119,7 @@ func main() {
 	for _, e := range a.Store.Errs() {
 		fmt.Fprintln(os.Stderr, "warning:", e)
 	}
+	updateHint(a)
 }
 
 func parseSince(s string, now time.Time) (time.Time, error) {

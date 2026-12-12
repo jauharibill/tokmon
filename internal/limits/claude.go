@@ -71,6 +71,9 @@ type Config struct {
 	// ClaudeOAuthInterval is how often (seconds) the usage endpoint is
 	// called, shared by every tokmon process. Default 300, minimum 60.
 	ClaudeOAuthInterval int `json:"claude_oauth_interval_sec,omitempty"`
+	// UpdateCheck turns the daily check for a new tokmon release on or off
+	// (nil = on).
+	UpdateCheck *bool `json:"update_check,omitempty"`
 }
 
 // ClaudeEstimate turns the active block into a LimitStatus.

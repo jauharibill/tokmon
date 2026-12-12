@@ -4,9 +4,12 @@
 
 A terminal dashboard for AI token usage: cost per call, usage charts and remaining
 usage limits for **Claude Code**, **Codex CLI** and **opencode**. It reads the logs
-those tools already write on your machine, so it needs no API key and sends nothing
-anywhere. The only exceptions are `tokmon prices update`, which downloads prices from
-GitHub, and the optional Claude OAuth limits, which call api.anthropic.com.
+those tools already write on your machine, so it needs no API key and never uploads
+your usage. It only goes online for three things:
+- `tokmon prices update`, which downloads prices from GitHub;
+- the optional exact Claude limits, which call api.anthropic.com;
+- a daily check for a new tokmon release, one GET to the GitHub API that sends no data
+  ([turn it off](#updates)).
 
 Agents can use it too. `tokmon mcp` is an MCP server that returns a usage summary and
 a chart image, so Claude Code, Claude Desktop, Codex, opencode or Hermes (in Slack and
@@ -76,6 +79,7 @@ tokmon mcp                               # MCP server for agents (see below)
 tokmon doctor                            # check every source and the Claude OAuth chain
 tokmon sources off codex                 # switch a source off (saved)
 tokmon prices update                     # refresh prices from LiteLLM
+tokmon update                            # install the latest release (see Updates)
 ```
 
 ### Dashboard
@@ -105,8 +109,8 @@ re-parsed (the cache is at `~/Library/Caches/tokmon/state.gob`).
 | `q` | quit |
 
 The **menu** (`m`) has range, provider, sources, Claude limits (estimate or exact
-OAuth), the Claude 5h budget, chart view, refresh, price update, **Export overview**
-(PNG + JSON) and **Diagnostics**. Settings are saved to
+OAuth), the Claude 5h budget, chart view, refresh, price update, **Updates**,
+**Export overview** (PNG + JSON) and **Diagnostics**. Settings are saved to
 `~/.config/tokmon/config.json`.
 
 Every chart labels its axes (for example "Y: USD per day · X: date"), uses round Y
@@ -165,6 +169,35 @@ tokmon sources on claude opencode   # names: claude, codex, opencode, all
 tokmon sources toggle opencode
 tokmon --sources claude,opencode    # this run only, nothing saved
 ```
+
+### Updates
+
+tokmon checks GitHub for a new release at most once a day. The result is cached in
+`~/Library/Caches/tokmon/update.json` (`~/.cache/tokmon/` on Linux) and shared by
+every tokmon process. When a newer version exists:
+- the dashboard shows `update vX.Y.Z` in the header and a one-time notice;
+- `tokmon --once` prints a line to stderr. It only reads the cache and never goes
+  online.
+
+To install it, press `m` → **Updates** → `enter`, or run `tokmon update`. tokmon
+reinstalls itself the way it was installed:
+
+| Installed with | Update runs |
+|---|---|
+| Homebrew | `brew update` then `brew upgrade jauharibill/tap/tokmon` |
+| `go install` | `go install github.com/jauharibill/tokmon/cmd/tokmon@vX.Y.Z` into the same folder |
+| Release binary | downloads the archive, checks its SHA-256 against `checksums.txt`, and replaces the binary |
+
+After an install, press `enter` on **Updates** again to restart the dashboard into the
+new version.
+
+```bash
+tokmon update --check        # only check, print what would run
+tokmon update --auto off     # no daily check (also: m → Updates → ←/→)
+```
+
+You can also set `"update_check": false` in the config, or `TOKMON_NO_UPDATE_CHECK=1`.
+`tokmon doctor` shows the version, the install method and the latest release.
 
 ## How to read the numbers
 
