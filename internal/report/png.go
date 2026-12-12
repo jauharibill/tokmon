@@ -133,10 +133,13 @@ func niceStep(top float64, div int) float64 {
 	return 10 * mag
 }
 
+// limitH is the height of one limit row: title, bar, "% used" line.
+const limitH = 62
+
 // PNG renders the overview as a dashboard image (1200 px wide).
 func PNG(ov Overview) ([]byte, error) {
 	const W, pad = 1200, 32
-	H := 1500 + 44*len(ov.Limits) + 42*len(ov.Providers)
+	H := 1500 + limitH*len(ov.Limits) + 42*len(ov.Providers)
 	c := canvas{image.NewRGBA(image.Rect(0, 0, W, H))}
 	c.rect(0, 0, W, H, bgCol)
 
@@ -228,14 +231,14 @@ func PNG(ov Overview) ([]byte, error) {
 	y = sec + 30
 	for _, l := range ov.Limits {
 		c.drawLimit(l, ov.GeneratedAt, rx, y, half)
-		y += 44
+		y += limitH
 	}
 	if len(ov.Limits) == 0 {
 		c.text("no limit data", rx, y, body, dimCol, 'l')
 	}
 
 	// Top models.
-	my := max(sec+30+len(ov.Providers)*42, sec+30+len(ov.Limits)*44) + 16
+	my := max(sec+30+len(ov.Providers)*42, sec+30+len(ov.Limits)*limitH) + 16
 	c.text("Top models", pad, my, h2, fgCol, 'l')
 	my += 28
 	for i, g := range ov.Models {

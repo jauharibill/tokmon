@@ -1,108 +1,142 @@
 # tokmon
 
-A terminal dashboard for AI token usage: cost per call, usage charts, and remaining
-usage limits. It reads the logs that AI tools write on this Mac. It needs no API key and
-sends nothing anywhere, except `tokmon prices update` (downloads prices from GitHub) and
-`--claude-oauth` (calls api.anthropic.com).
+A terminal dashboard for AI token usage: cost per call, usage charts and remaining
+usage limits for **Claude Code**, **Codex CLI** and **opencode**. It reads the logs
+those tools already write on your machine, so it needs no API key and sends nothing
+anywhere. The only exceptions are `tokmon prices update`, which downloads prices from
+GitHub, and the optional Claude OAuth limits, which call api.anthropic.com.
+
+Agents can use it too. `tokmon mcp` is an MCP server that returns a usage summary and
+a chart image, so Claude Code, Claude Desktop, Codex, opencode or Hermes (in Slack and
+Telegram) can answer "how much did I use this week?" with the chart.
+
+![Overview tab](docs/screenshots/overview.png)
+
+<sub>All screenshots use made-up demo data (`internal/demo`), not real usage.</sub>
+
+| Charts: one panel per provider | Calls: every request |
+|---|---|
+| ![Charts tab](docs/screenshots/charts.png) | ![Calls tab](docs/screenshots/calls.png) |
+| **Breakdown: by model and project** | **Menu (`m`)** |
+| ![Breakdown tab](docs/screenshots/breakdown.png) | ![Menu](docs/screenshots/menu.png) |
+
+The image that `tokmon export --format png` writes, and that the MCP tool sends to
+agents and chat:
+
+![Exported overview image](docs/screenshots/export-30d.png)
+
+## Install
+
+```bash
+go install github.com/jauharibill/tokmon/cmd/tokmon@latest   # needs Go 1.27+
+tokmon                                                       # open the dashboard
+```
+
+Or from a clone: `go build -o bin/tokmon ./cmd/tokmon`. opencode support needs the
+`sqlite3` CLI, which is preinstalled on macOS.
 
 | Source | Location | What is read |
 |---|---|---|
 | Claude Code | `~/.claude/projects/**/*.jsonl` (including subagents) | tokens per response, 5m/1h cache, fast mode, advisor-tool sub-calls |
 | Codex CLI | `~/.codex/sessions/**/*.jsonl` | `token_usage_record` per response (falls back to `token_count`), **5h/weekly limits** |
-| opencode | `~/.local/share/opencode/opencode.db` | assistant messages (via `sqlite3 -readonly`) |
+| opencode | `~/.local/share/opencode/opencode.db` | assistant messages (current `session_message` and older `message` schema, via `sqlite3 -readonly`) |
 
-Gemini CLI is not included: its chat logs on this machine contain no token data.
+Gemini CLI is not included because its chat logs contain no token data.
 
 ## Usage
 
 ```bash
-go build -o bin/tokmon ./cmd/tokmon      # or: go install ./cmd/tokmon
-./bin/tokmon                             # interactive dashboard
-./bin/tokmon --once --since 7d           # text summary (good for cron/statusline)
-./bin/tokmon --once --since month --provider codex
-./bin/tokmon prices update               # refresh prices from LiteLLM
+tokmon                                   # interactive dashboard
+tokmon --once --since 7d                 # text summary (cron, statusline)
+tokmon --once --since month --provider codex
+tokmon export --format png --range 30d   # dashboard image (see below)
+tokmon mcp                               # MCP server for agents (see below)
+tokmon doctor                            # check every source and the Claude OAuth chain
+tokmon sources off codex                 # switch a source off (saved)
+tokmon prices update                     # refresh prices from LiteLLM
 ```
 
-Dashboard keys: `1-4`/`tab` switch tabs · `r` range (today/7d/30d/90d/all, shown top
-right and applied to every tab: Overview chart, Calls, Charts cost panel, Breakdown;
-`today` = cost per hour, `all` = from the first call, several days per bar if needed) · `p` provider ·
-`u` refresh · `q` quit. In **Calls**: `↑↓` move, `/` filter, `s` sort (time/cost/tokens),
-`enter` call details, `esc` clear. In **Charts**: `←/→` select a day, `[`/`]` select an
-hour, `t` back to now (the ▲ marker and the ▶ line show the exact cost, tokens and calls
-for that day/hour); `v` toggles between one panel per provider (each with its own scale)
-and a single stacked chart.
+### Dashboard
 
-Every chart states its axes ("Y: USD per day · X: date"), uses round Y ticks with a 0
-baseline, and prints the value under each daily bar when there is room.
+There are four tabs. Data refreshes every 5 seconds, and only changed files are
+re-parsed (the cache is at `~/Library/Caches/tokmon/state.gob`).
 
-Tabs: **Overview** (cost cards, limit gauges, daily cost chart), **Calls** (table of every
-call), **Charts** (per provider: tokens per hour over 24h and cost per day, each with its own
-scale; idle providers collapse to one line), **Breakdown** (by model and by
-project). Data refreshes every 5 seconds; only changed files are re-parsed, and the
-cache lives at `~/Library/Caches/tokmon/state.gob`.
+- **Overview**: cost cards (today, 7 days, month, all time), limit gauges, and cost per
+  day for the selected range.
+- **Calls**: a table of every call. `/` filters, `s` sorts by time, cost or tokens,
+  `enter` shows details.
+- **Charts**: one panel per provider, each with its own scale. Each panel has tokens per
+  hour over the last 24h and cost per day. `←/→` selects a day and `[`/`]` selects an
+  hour; the ▶ line shows the exact cost, tokens and calls. `v` switches to a single
+  stacked chart.
+- **Breakdown**: usage by model and by project.
 
+| Key | Action |
+|---|---|
+| `1`–`4`, `tab` | switch tab |
+| `r` | range: `today` (per hour), `7d`, `30d`, `90d` (per day), `all` (from the first call, several days per bar if needed). The range in the header applies to every tab and chart. |
+| `p` | provider filter |
+| `S` | switch sources on/off |
+| `m` | menu |
+| `?` | all shortcuts |
+| `u` | refresh now |
+| `q` | quit |
 
-Exact Claude limits call Anthropic's usage endpoint at most once every 5
-minutes, shared by every tokmon process (dashboard, `--once`, statusline,
-doctor) through `~/Library/Caches/tokmon/claude_usage.json` (percentages
-only, no token). After a 429 tokmon honours `Retry-After` or backs off
-2 → 4 → 8 → 16 → 30 minutes and keeps showing the last exact values.
-Change the interval with `"claude_oauth_interval_sec": 600` in the config
-(minimum 60).
+The **menu** (`m`) has range, provider, sources, Claude limits (estimate or exact
+OAuth), the Claude 5h budget, chart view, refresh, price update, **Export overview**
+(PNG + JSON) and **Diagnostics**. Settings are saved to
+`~/.config/tokmon/config.json`.
 
-### Export and MCP (agents, Slack, Telegram)
+Every chart labels its axes (for example "Y: USD per day · X: date"), uses round Y
+ticks from 0, and prints the value of each bar when there is room.
 
-```sh
-tokmon export                         # JSON, last 7 days, to stdout
-tokmon export --format text --range 30d
-tokmon export --format png --range today        # dashboard image; prints its path
+### Export
+
+```bash
+tokmon export                                   # JSON, last 7 days, to stdout
+tokmon export --format text --range 30d         # plain text, readable in chat
+tokmon export --format png --range today        # image under ~/Library/Caches/tokmon/exports; prints the path
 tokmon export --format png --out usage.png --provider claude-code
 ```
 
-Ranges: `today` (per hour), `7d`, `30d`, `90d` (per day), `all` (from the first call,
-several days per bar when needed) — the same buckets as the dashboard. Project paths
-are left out unless `--projects` is given (they can name clients). The image and
-JSON carry the cost basis note; unpriced models are listed and excluded from costs.
-In the dashboard: `m` → Export overview.
+All formats contain the same report:
+- totals, per provider and top models;
+- cost, tokens and calls per hour or day, split by provider;
+- limits, with their source and age;
+- the models without a price.
 
-`tokmon mcp` is an MCP server on stdio with four read-only tools:
+Project paths are left out unless you pass `--projects`, because they can name
+clients. Export never reads the Keychain.
 
-| tool | returns |
+### MCP server (agents, Slack, Telegram)
+
+```bash
+claude mcp add -s user tokmon -- "$(go env GOPATH)/bin/tokmon" mcp   # Claude Code
+hermes mcp add tokmon -- "$(go env GOPATH)/bin/tokmon" mcp           # Hermes (Slack/Telegram)
+```
+
+There are four read-only tools:
+
+| Tool | Returns |
 |---|---|
-| `usage_overview` | text summary + PNG dashboard (cost and tokens per hour/day by provider, limits, top models) |
-| `usage_data` | the same report as JSON (`structuredContent`) |
-| `usage_limits` | Claude 5h/weekly and Codex windows with reset time and freshness |
-| `recent_calls` | latest calls with model, tokens and cost |
+| `usage_overview` | text summary and the dashboard image |
+| `usage_data` | the report as JSON |
+| `usage_limits` | Claude and Codex limit windows |
+| `recent_calls` | the latest calls |
 
-It never reads the Keychain or calls Anthropic on its own: Claude limits come from the
-shared OAuth result the dashboard last fetched (labelled "as of"), else the estimate.
-Pass `tokmon mcp --claude-oauth` to let tool calls refresh them (same 5-minute shared
-cache and 429 backoff).
-
-Register it (use the absolute path; agents may run without your shell PATH):
-
-```sh
-hermes mcp add tokmon -- ~/go/bin/tokmon mcp           # Hermes (Slack/Telegram gateway)
-claude mcp add -s user tokmon -- ~/go/bin/tokmon mcp   # Claude Code
-```
-
-opencode (`~/.config/opencode/opencode.json`):
-
-```json
-{ "mcp": { "tokmon": { "type": "local", "command": ["/Users/you/go/bin/tokmon", "mcp"] } } }
-```
-
-In Hermes the chart arrives as an image block, which Hermes caches; it is posted to
-Slack/Telegram when the agent's reply includes that attachment (the tool description
-asks it to). Ask e.g. "how much AI usage this week? show the chart".
+**[MCP tutorial →](docs/MCP.md)** covers:
+- setup for Claude Code, Claude Desktop, Codex, opencode and Hermes;
+- testing the server by hand;
+- example prompts;
+- troubleshooting;
+- posting the chart to Slack or Telegram without an agent.
 
 ### Sources on/off
 
-Switch Claude Code, Codex or opencode off when you don't want them read or
-shown (a source that is off is not scanned; its cached data is kept, so
-switching it back on is instant).
+Switch a source off when you don't want it read or shown. A source that is off is not
+scanned, but its cached data is kept, so switching it back on is instant.
 
-```sh
+```bash
 tokmon sources                      # show which are on
 tokmon sources off codex            # saved to ~/.config/tokmon/config.json
 tokmon sources on claude opencode   # names: claude, codex, opencode, all
@@ -110,52 +144,50 @@ tokmon sources toggle opencode
 tokmon --sources claude,opencode    # this run only, nothing saved
 ```
 
-In the dashboard press `S` (or `m` → Source: …) and enter or ←→ to flip a
-source. The header shows `sources 2/3` while any source is off.
-
-### Menu and diagnostics
-
-Press `m` in the dashboard for the menu: range, provider, Claude limits
-(estimate ↔ exact via OAuth), the Claude 5h budget, chart view, refresh, price
-update and **Diagnostics**. Press `?` for every keyboard shortcut. Settings
-changed in the menu are saved to `~/.config/tokmon/config.json`.
-
-`tokmon doctor` runs the same checks in the terminal, including the Claude OAuth
-chain step by step (keychain → token → usage endpoint → response). The access
-token is never printed.
-
 ## How to read the numbers
 
-- **Cost = API-equivalent cost** (list price × tokens). On subscription plans (Claude
-  Max/Pro, ChatGPT Plus) this is *not* what you are billed. It shows what the usage is
-  worth.
-- Prices come from LiteLLM (embedded copy, `internal/pricing/prices.json`). Claude prices
-  were checked against Anthropic's table (Opus 5.5 $4/$20, cache read $0.20, 5m write
-  1.25×, 1h write 2×, fast mode 2×).
-- A model missing from the table (for example router aliases `frontier`, `round-robin`) is
-  shown as `?` and **excluded** from totals; `--once` lists them. `*-free`/`:free` models =
-  $0. For opencode, the cost the tool reports itself is used when it is > 0.
-- Token semantics: Claude/opencode `input` excludes cache; for Codex/OpenAI
-  `cached_input_tokens` is part of `input_tokens` and reasoning is part of `output`. tokmon
-  normalizes all of these into disjoint fields, so nothing is double counted.
+- **Cost is the API-equivalent cost** (list price × tokens). On subscription plans
+  (Claude Pro/Max, ChatGPT Plus/Pro) this is *not* what you are billed; it shows what
+  the usage is worth.
+- **Prices** come from LiteLLM (an embedded copy in `internal/pricing/prices.json`;
+  refresh it with `tokmon prices update`). Claude prices were checked against
+  Anthropic's table: Opus 5.5 is $4/$20 per MTok, cache read $0.20, 5-minute cache write
+  1.25×, 1-hour cache write 2×, fast mode 2×.
+- **Models without a price**, such as router aliases like `frontier`, show as `?` and
+  are **excluded** from totals. Exports list them. Models named `*-free` or `:free`
+  cost $0. For opencode, the cost opencode reports itself is used when it is above 0.
+- **Token semantics differ by tool.**
+  - Claude and opencode report `input` without cache.
+  - Codex/OpenAI include `cached_input_tokens` in `input_tokens`, and reasoning tokens
+    in `output`.
+  - tokmon normalises all of these into separate, non-overlapping fields, so nothing
+    is counted twice.
 
 ## Limits
 
-- **Codex**: exact, taken from the latest `rate_limits` in the logs (5h and weekly window +
-  reset time). If the window has reset since the last log, it shows "no data since …"
-  (unknown, not 0%). Sessions through a proxy (9router) do not record limits.
-- **Claude**: by default an *estimate*. The current 5-hour block (starting at the hour of
-  the first call after the previous block ended) with its tokens and cost. Only native
-  `claude-*` models count; router traffic (`cc/…`, `round-robin`, GPT) is ignored. For a
-  percentage, set a limit in `~/.config/tokmon/config.json` (see `config.example.json`).
-- `--claude-oauth` (**experimental, untested**): reads the Claude Code OAuth token from
-  the Keychain at runtime (never printed or stored) and calls
-  `api.anthropic.com/api/oauth/usage`. That endpoint is not documented; if it fails,
-  tokmon falls back to the estimate.
+- **Codex** limits are exact, taken from the latest `rate_limits` in the logs: the 5h
+  and weekly windows and their reset times. If a window has reset since the last log,
+  tokmon shows "no data since …" (unknown, not 0%).
+- **Claude** limits are an *estimate* by default: the current 5-hour block with its
+  tokens and cost. For a percentage, set `claude_block_cost_limit` in the config, or
+  use `m` → Claude 5h budget.
+- **Exact Claude limits** are available through `m` → Claude limits or
+  `--claude-oauth`. tokmon reads Claude Code's OAuth token from the macOS Keychain at
+  runtime and calls Anthropic's usage endpoint (`/api/oauth/usage`).
+  - The token is never printed or stored.
+  - The call is made at most once every 5 minutes, shared by every tokmon process.
+  - After a 429, tokmon follows `Retry-After` or waits 2 → 4 → 8 → 16 → 30 minutes, and
+    keeps showing the last values meanwhile.
+  - The interval is set by `"claude_oauth_interval_sec"` in the config.
+  - If several Keychain items exist, tokmon uses the valid token that expires last.
+- **Diagnostics:** `tokmon doctor` checks the OAuth chain step by step (Keychain →
+  token → endpoint → response).
 
 ## Development
 
 ```bash
 go test ./...
-TOKMON_SNAPSHOT=1 go test ./internal/tui -run Snapshot -v   # render every tab against real logs
+TOKMON_SNAPSHOT=1 go test ./internal/tui -run Snapshot -v                        # render every tab against your logs
+TOKMON_SCREENSHOTS=docs/screenshots go test ./internal/tui -run Screenshots -count=1   # README images from demo data
+TOKMON_DEMO_HOME=/tmp/demo go test ./internal/demo -run Write && HOME=/tmp/demo tokmon   # try tokmon on demo data
 ```

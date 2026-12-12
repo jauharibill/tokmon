@@ -1,4 +1,7 @@
 {
+  "claude_oauth": false,
+  "claude_oauth_interval_sec": 300,
   "claude_block_cost_limit": 0,
-  "claude_block_token_limit": 0
+  "claude_block_token_limit": 0,
+  "disabled_sources": []
 }
