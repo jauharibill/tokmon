@@ -2,9 +2,9 @@
 
 `tokmon mcp` runs tokmon as an [MCP](https://modelcontextprotocol.io) server over
 stdio. Any MCP client can then ask "how much AI did I use this week?" and get:
+- the dashboard image (attached by default);
 - a text summary;
-- the dashboard image below;
-- or the raw numbers as JSON.
+- and the raw numbers as JSON.
 
 This covers agents in a terminal (Claude Code, Codex, opencode), desktop apps (Claude
 Desktop) and chat gateways (Hermes in Slack or Telegram).
@@ -42,6 +42,9 @@ You should get three JSON lines:
 1. `serverInfo` with `"name":"tokmon"`;
 2. the four tools;
 3. the summary text, starting with `tokmon · all providers · last 7 days`.
+
+`"image":false` is only there to keep this hand test to text. Leave it out and the
+reply also carries a base64 PNG block that most clients show inline.
 
 Warnings go to stderr, never stdout. To keep them, run `"$TOKMON" mcp 2>tokmon-mcp.log`.
 
@@ -127,9 +130,12 @@ All tools are read-only. `range` is one of:
 | Tool | Arguments | Returns |
 |---|---|---|
 | `usage_overview` | `range`, `provider`, `projects`, `image` (default true) | summary text and a 1200 px PNG. The PNG has cost and tokens per hour/day stacked by provider, totals, provider share, limits and top models. The image is also saved under `~/Library/Caches/tokmon/exports/` (newest 20 are kept). |
-| `usage_data` | `range`, `provider`, `projects` | the same report as JSON in `structuredContent`: `totals`, `providers`, `models`, `series.points[]` (each with a `by_provider` split), `limits`, `unpriced_models`, `cost_basis` |
-| `usage_limits` | none | Claude 5h/weekly and Codex windows with `used_pct`, `resets_at`, `source` (`exact` or `estimate`) and `as_of` |
+| `usage_data` | `range`, `provider`, `projects`, `image` (default true) | the report as JSON text and in `structuredContent`: `totals`, `providers`, `models`, `series.points[]` (each with a `by_provider` split), `limits`, `unpriced_models`, `cost_basis` — plus the same PNG as a second block. The first text block stays pure JSON. |
+| `usage_limits` | `range` (chart only, default `7d`), `image` (default true) | Claude 5h/weekly and Codex windows with `used_pct`, `resets_at`, `source` (`exact` or `estimate`) and `as_of`, plus the chart for that range |
 | `recent_calls` | `limit` (1–200, default 20), `provider`, `model` (substring), `projects` | the latest calls with time, model, tokens and cost |
+
+Every usage tool sends the chart image by default, so an agent in Slack or Telegram
+gets a picture whichever tool it picks. Pass `image: false` for text or JSON only.
 
 The JSON report has the same shape as `tokmon export --format json`. Scripts and agents
 can rely on the same fields.

@@ -142,13 +142,14 @@ claude mcp add -s user tokmon -- "$(go env GOPATH)/bin/tokmon" mcp   # Claude Co
 hermes mcp add tokmon -- "$(go env GOPATH)/bin/tokmon" mcp           # Hermes (Slack/Telegram)
 ```
 
-There are four read-only tools:
+There are four read-only tools. The three usage tools attach the dashboard chart by
+default (`image: false` turns it off); `recent_calls` returns text.
 
 | Tool | Returns |
 |---|---|
 | `usage_overview` | text summary and the dashboard image |
-| `usage_data` | the report as JSON |
-| `usage_limits` | Claude and Codex limit windows |
+| `usage_data` | the report as JSON, plus the image |
+| `usage_limits` | Claude and Codex limit windows, plus the image |
 | `recent_calls` | the latest calls |
 
 **[MCP tutorial →](docs/MCP.md)** covers:

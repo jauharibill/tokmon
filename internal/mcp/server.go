@@ -125,7 +125,8 @@ func (s *Server) handle(ctx context.Context, req request) (any, *rpcError) {
 			"serverInfo":      map[string]any{"name": "tokmon", "title": "tokmon AI usage monitor", "version": version.String()},
 			"instructions": "tokmon reports AI token usage, API-equivalent cost and usage limits for Claude Code, Codex and opencode " +
 				"on this machine. Use usage_overview for a summary with a chart image, usage_data for JSON, usage_limits for " +
-				"remaining quota, recent_calls for individual calls. Costs are list-price equivalents, not subscription bills.",
+				"remaining quota, recent_calls for individual calls. The usage tools attach the chart image by default; pass " +
+				"image:false to skip it. Costs are list-price equivalents, not subscription bills.",
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
@@ -170,6 +171,8 @@ var (
 		"description": "Only this provider; empty for all."}
 	projectsProp = map[string]any{"type": "boolean", "default": false,
 		"description": "Include per-project breakdown. Project paths can name clients: only set when the user asks for projects."}
+	imageProp = map[string]any{"type": "boolean", "default": true,
+		"description": "Attach the PNG chart. On by default; set false for text or JSON only."}
 )
 
 func toolDefs() []map[string]any {
@@ -186,21 +189,23 @@ func toolDefs() []map[string]any {
 				"The text part works in any client. When replying in a chat channel (Slack, Telegram), include the image attachment " +
 				"from this result in your reply so the user sees the chart.",
 			"inputSchema": obj(map[string]any{"range": rangeProp, "provider": providerProp, "projects": projectsProp,
-				"image": map[string]any{"type": "boolean", "default": true, "description": "Attach the PNG chart."}}),
+				"image": imageProp}),
 			"annotations": ro,
 		},
 		{
-			"name":        "usage_data",
-			"title":       "AI usage data (JSON)",
-			"description": "Machine-readable usage for a range: totals, per provider, top models, the cost/token/call series per hour or day split by provider, limits and unpriced models.",
-			"inputSchema": obj(map[string]any{"range": rangeProp, "provider": providerProp, "projects": projectsProp}),
+			"name":  "usage_data",
+			"title": "AI usage data (JSON + chart)",
+			"description": "Machine-readable usage for a range: totals, per provider, top models, the cost/token/call series per hour or day split by provider, limits and unpriced models. " +
+				"The chart image is attached by default; pass image:false for JSON only.",
+			"inputSchema": obj(map[string]any{"range": rangeProp, "provider": providerProp, "projects": projectsProp, "image": imageProp}),
 			"annotations": ro,
 		},
 		{
-			"name":        "usage_limits",
-			"title":       "AI usage limits",
-			"description": "Remaining usage limits: Claude 5-hour and weekly windows (exact via OAuth when enabled in tokmon, else an estimate from logs) and Codex windows from its logs, with reset times and how fresh each value is.",
-			"inputSchema": obj(map[string]any{}),
+			"name":  "usage_limits",
+			"title": "AI usage limits (with chart)",
+			"description": "Remaining usage limits: Claude 5-hour and weekly windows (exact via OAuth when enabled in tokmon, else an estimate from logs) and Codex windows from its logs, with reset times and how fresh each value is. " +
+				"The chart image is attached by default; range only affects that chart. Pass image:false for text only.",
+			"inputSchema": obj(map[string]any{"range": rangeProp, "image": imageProp}),
 			"annotations": ro,
 		},
 		{
@@ -250,20 +255,18 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (ma
 	switch name {
 	case "usage_overview":
 		ov := s.overview(ctx, rng, a)
-		content := []any{}
 		text := report.Text(ov)
-		if a.Image == nil || *a.Image {
-			png, err := report.PNG(ov)
+		content := []any{textBlock(text)}
+		if wantsImage(a.Image) {
+			blk, note, err := s.chart(ov, "overview", rng)
 			if err != nil {
-				return nil, fmt.Errorf("render chart: %v", err)
+				return nil, err
 			}
-			if p, err := report.SaveImage(png, "overview-"+rng, s.Now()); err == nil {
-				text += "\nChart image attached (also saved at " + p + ").\n"
+			if note != "" {
+				text = strings.TrimRight(text, "\n") + "\n" + note + "\n"
+				content[0] = textBlock(text)
 			}
-			content = append(content, textBlock(text),
-				map[string]any{"type": "image", "mimeType": "image/png", "data": base64.StdEncoding.EncodeToString(png)})
-		} else {
-			content = append(content, textBlock(text))
+			content = append(content, blk)
 		}
 		return map[string]any{"content": content}, nil
 	case "usage_data":
@@ -271,9 +274,20 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (ma
 		b, _ := json.Marshal(ov)
 		var structured map[string]any
 		_ = json.Unmarshal(b, &structured)
-		return map[string]any{"content": []any{textBlock(string(b))}, "structuredContent": structured}, nil
+		content := []any{textBlock(string(b))}
+		if wantsImage(a.Image) {
+			blk, note, err := s.chart(ov, "data", rng)
+			if err != nil {
+				return nil, err
+			}
+			content = append(content, blk)
+			if note != "" {
+				content = append(content, textBlock(note))
+			}
+		}
+		return map[string]any{"content": content, "structuredContent": structured}, nil
 	case "usage_limits":
-		ov := s.overview(ctx, "today", args{})
+		ov := s.overview(ctx, rng, args{})
 		var lines []string
 		for _, l := range ov.Limits {
 			lines = append(lines, report.LimitLine(l, ov.GeneratedAt))
@@ -281,14 +295,44 @@ func (s *Server) call(ctx context.Context, name string, raw json.RawMessage) (ma
 		if len(lines) == 0 {
 			lines = append(lines, "no limit data")
 		}
+		text := strings.Join(lines, "\n")
+		content := []any{textBlock(text)}
+		if wantsImage(a.Image) {
+			blk, note, err := s.chart(ov, "limits", rng)
+			if err != nil {
+				return nil, err
+			}
+			if note != "" {
+				text += "\n" + note + "\n"
+				content[0] = textBlock(text)
+			}
+			content = append(content, blk)
+		}
 		return map[string]any{
-			"content":           []any{textBlock(strings.Join(lines, "\n"))},
+			"content":           content,
 			"structuredContent": map[string]any{"limits": ov.Limits, "generated_at": ov.GeneratedAt},
 		}, nil
 	case "recent_calls":
 		return s.recentCalls(rng, a), nil
 	}
 	return nil, unknownTool(name)
+}
+
+// wantsImage reports whether a chart should be attached; unset means yes.
+func wantsImage(p *bool) bool { return p == nil || *p }
+
+// chart renders the dashboard PNG and saves a copy under the export cache.
+// The note is empty when the copy could not be written.
+func (s *Server) chart(ov report.Overview, kind, rng string) (map[string]any, string, error) {
+	b, err := report.PNG(ov)
+	if err != nil {
+		return nil, "", fmt.Errorf("render chart: %v", err)
+	}
+	note := ""
+	if p, err := report.SaveImage(b, kind+"-"+rng, s.Now()); err == nil {
+		note = "Chart image attached (also saved at " + p + ")."
+	}
+	return map[string]any{"type": "image", "mimeType": "image/png", "data": base64.StdEncoding.EncodeToString(b)}, note, nil
 }
 
 // refresh re-reads changed logs at most every 5 seconds.

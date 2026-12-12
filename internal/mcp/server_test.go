@@ -112,32 +112,50 @@ func TestTools(t *testing.T) {
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"usage_overview","arguments":{"range":"fortnight"}}}`,
 		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"usage_overview","arguments":{"bogus":1}}}`,
 		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"no_such_tool","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"usage_data","arguments":{"range":"today","image":false}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"usage_limits","arguments":{"image":false}}}`,
 	)
 	// Overview: text + a decodable PNG; no project path unless asked.
 	ov := result(t, res[0])["content"].([]any)
+	if len(ov) != 2 {
+		t.Fatalf("overview blocks: %d", len(ov))
+	}
 	text := ov[0].(map[string]any)["text"].(string)
 	if !strings.Contains(text, "2 calls") || strings.Contains(text, "/w/app") {
 		t.Fatalf("overview text: %s", text)
 	}
-	img := ov[1].(map[string]any)
-	if img["type"] != "image" || img["mimeType"] != "image/png" {
-		t.Fatalf("image block: %v", img["type"])
-	}
-	raw, _ := base64.StdEncoding.DecodeString(img["data"].(string))
-	cfg, err := png.DecodeConfig(bytes.NewReader(raw))
-	if err != nil || cfg.Width != 1200 {
-		t.Fatalf("png: %v %+v", err, cfg)
-	}
+	checkPNG(t, ov[1].(map[string]any))
 	if strings.Contains(text, "MEDIA:") {
 		t.Fatal("server must not write MEDIA: directives")
 	}
-	// Data: structured JSON with today's single call.
-	data := result(t, res[1])["structuredContent"].(map[string]any)
+	// Data: structured JSON with today's single call, plus the chart by default.
+	dataRes := result(t, res[1])
+	dataText := dataRes["content"].([]any)
+	if len(dataText) != 3 {
+		t.Fatalf("usage_data blocks: %d", len(dataText))
+	}
+	jsonText := dataText[0].(map[string]any)["text"].(string)
+	if !json.Valid([]byte(jsonText)) {
+		t.Fatal("usage_data text block must stay pure JSON")
+	}
+	checkPNG(t, dataText[1].(map[string]any))
+	data := dataRes["structuredContent"].(map[string]any)
 	if data["totals"].(map[string]any)["calls"].(float64) != 1 || data["range"] != "today" {
 		t.Fatalf("usage_data: %v", data["totals"])
 	}
-	if lim := result(t, res[2])["structuredContent"].(map[string]any)["limits"].([]any); len(lim) == 0 {
+	// Limits: text + the chart.
+	limRes := result(t, res[2])
+	limContent := limRes["content"].([]any)
+	if len(limContent) != 2 {
+		t.Fatalf("usage_limits blocks: %d", len(limContent))
+	}
+	checkPNG(t, limContent[1].(map[string]any))
+	if lim := limRes["structuredContent"].(map[string]any)["limits"].([]any); len(lim) == 0 {
 		t.Fatal("usage_limits: no Claude estimate")
+	}
+	// Recent calls stay text only.
+	if got := len(result(t, res[3])["content"].([]any)); got != 1 {
+		t.Fatalf("recent_calls blocks: %d", got)
 	}
 	if calls := result(t, res[3])["structuredContent"].(map[string]any)["calls"].([]any); len(calls) != 2 {
 		t.Fatalf("recent_calls: %d", len(calls))
@@ -149,5 +167,23 @@ func TestTools(t *testing.T) {
 	}
 	if res[6]["error"] == nil {
 		t.Fatalf("unknown tool must be a protocol error: %v", res[6])
+	}
+	// image:false keeps JSON and limits as a single text block.
+	for _, i := range []int{7, 8} {
+		if got := len(result(t, res[i])["content"].([]any)); got != 1 {
+			t.Fatalf("image=false should return one block, got %d: %v", got, res[i])
+		}
+	}
+}
+
+func checkPNG(t *testing.T, blk map[string]any) {
+	t.Helper()
+	if blk["type"] != "image" || blk["mimeType"] != "image/png" {
+		t.Fatalf("image block: %v", blk["type"])
+	}
+	raw, _ := base64.StdEncoding.DecodeString(blk["data"].(string))
+	cfg, err := png.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || cfg.Width != 1200 {
+		t.Fatalf("png: %v %+v", err, cfg)
 	}
 }
