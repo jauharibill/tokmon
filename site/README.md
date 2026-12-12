@@ -1,12 +1,12 @@
 # tokmon.bill.web.id
 
-Landing page for tokmon. It is static HTML and CSS, with no JS and no build tool.
+Landing page for tokmon. It is static HTML and CSS plus one small script (`copy.js`, the Copy buttons on code blocks), with no build tool.
 
 - `sh site/build.sh` assembles `site/dist/` (gitignored). It takes the page from
   `site/` and `docs/install.md` → `/install.md`, `docs/MCP.md` → `/mcp.md`, and the
   screenshots from `docs/screenshots/` (converted to lossless WebP; needs `cwebp`). Those
   files have one source each, in `docs/`.
-- The hero is a CSS-only animation (the CSP has no scripts): the window rises in, then
+- The hero is a CSS-only animation (no JS involved): the window rises in, then
   crossfades Overview → Calls → Charts → Breakdown every 4 s, synced with the tab strip.
   It is turned off under `prefers-reduced-motion`.
 - `install.md` is written for AI agents: "Read https://tokmon.bill.web.id/install.md
@@ -19,7 +19,7 @@ Landing page for tokmon. It is static HTML and CSS, with no JS and no build tool
 
 - Hosted on the owner's VPS (nginx), root `/var/www/tokmon` (root:root, files 644).
 - nginx vhost: `/etc/nginx/sites-available/tokmon.bill.web.id`.
-  - CSP `script-src 'none'`.
+  - CSP `script-src 'self'` (needed for `copy.js`).
   - `.md` is served as `text/markdown; charset=utf-8` and `llms.txt` as `text/plain`.
 - HTTPS: certbot (nginx plugin), issued 12 December 2026, valid until 12 March 2027,
   renews automatically. HTTP returns 301 to HTTPS.

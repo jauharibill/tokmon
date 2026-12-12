@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")/.."
 rm -rf site/dist
 mkdir -p site/dist/assets site/dist/fonts
-cp site/index.html site/styles.css site/favicon.svg site/robots.txt site/sitemap.xml site/llms.txt site/dist/
+cp site/index.html site/styles.css site/copy.js site/favicon.svg site/robots.txt site/sitemap.xml site/llms.txt site/dist/
 cp site/fonts/* site/dist/fonts/
 cp site/assets/og-image.png site/dist/assets/
 # Screenshots as lossless WebP (about 5x smaller than the PNGs, pixel-identical).
