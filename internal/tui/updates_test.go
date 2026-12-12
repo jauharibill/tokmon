@@ -89,3 +89,41 @@ func TestUpdateCheckQuietWhenCurrent(t *testing.T) {
 		t.Fatalf("manual check: %q", m.toast)
 	}
 }
+
+func TestHelpShowsUpdatesAndUKey(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	old := version.Version
+	version.Version = "v0.4.1"
+	defer func() { version.Version = old }()
+
+	m := newModel(app.New(app.Options{NoCache: true}))
+	m.w, m.h = 170, 60
+	m.upd.plan = update.Plan{Method: update.GoInstall}
+	m.upd.st = update.State{Latest: "v0.4.2"}
+	key := func(tm tea.Model, r rune) Model {
+		tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		return tm.(Model)
+	}
+
+	m = key(m, '?')
+	v := m.View()
+	for _, want := range []string{"Updates", "U ", "v0.4.1 → v0.4.2 available", "via go install", "tokmon update --check", "U open Updates"} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("help lacks %q:\n%s", want, v)
+		}
+	}
+	// U inside help jumps to the Updates row of the menu
+	m = key(m, 'U')
+	if m.overlay != overlayMenu || m.menuIdx != updatesIndex(t) {
+		t.Fatalf("U from help: overlay=%v idx=%d", m.overlay, m.menuIdx)
+	}
+	// U from the dashboard does the same; the footer advertises it
+	m.overlay = overlayNone
+	if !strings.Contains(m.viewFooter(), "U update v0.4.2") {
+		t.Fatalf("footer: %q", m.viewFooter())
+	}
+	m = key(m, 'U')
+	if m.overlay != overlayMenu || m.menuIdx != updatesIndex(t) {
+		t.Fatalf("U from dashboard: overlay=%v idx=%d", m.overlay, m.menuIdx)
+	}
+}

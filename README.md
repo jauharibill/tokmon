@@ -103,6 +103,7 @@ re-parsed (the cache is at `~/Library/Caches/tokmon/state.gob`).
 | `r` | range: `today` (per hour), `7d`, `30d`, `90d` (per day), `all` (from the first call, several days per bar if needed). The range in the header applies to every tab and chart. |
 | `p` | provider filter |
 | `S` | switch sources on/off |
+| `U` | updates: check, install, restart (opens menu → Updates) |
 | `m` | menu |
 | `?` | all shortcuts |
 | `u` | refresh now |
@@ -179,7 +180,8 @@ every tokmon process. When a newer version exists:
 - `tokmon --once` prints a line to stderr. It only reads the cache and never goes
   online.
 
-To install it, press `m` → **Updates** → `enter`, or run `tokmon update`. tokmon
+To install it, press `U` (or `m` → **Updates**) → `enter`, or run `tokmon update`. The
+help panel (`?`) shows the update status too. tokmon
 reinstalls itself the way it was installed:
 
 | Installed with | Update runs |

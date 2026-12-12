@@ -222,6 +222,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "S":
 				m.overlay, m.menuIdx = overlayMenu, firstSourceItem()
 				return m, nil
+			case "U":
+				m.overlay, m.menuIdx = overlayMenu, updatesItemIndex()
+				return m, nil
 			}
 		}
 		if m.filtering {
@@ -401,6 +404,9 @@ func (m Model) viewHeader() string {
 
 func (m Model) viewFooter() string {
 	keys := "m menu · ? help · 1-4/tab switch · r range · p provider · S sources · u refresh · q quit"
+	if b := m.updateKey(); b != "" {
+		keys = b + " · " + keys
+	}
 	if m.tab == tabCharts {
 		mode := "split"
 		if m.stacked {

@@ -351,8 +351,11 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, items[m.menuIdx].act(&m, 0)
 		}
 	case overlayHelp:
-		if k == "esc" || k == "?" || k == "q" || k == "enter" {
+		switch k {
+		case "esc", "?", "q", "enter":
 			m.overlay = overlayNone
+		case "U":
+			m.overlay, m.menuIdx = overlayMenu, updatesItemIndex()
 		}
 	case overlayDiag:
 		switch k {
@@ -433,6 +436,7 @@ func (m Model) viewHelp() string {
 		{"r", "cycle range (today, 7d, 30d, 90d, all)"},
 		{"p", "cycle provider"},
 		{"S", "switch sources on/off (Claude Code, Codex, opencode)"},
+		{"U", "updates: check, install, restart (menu → Updates)"},
 		{"u", "refresh now"},
 		{"q", "quit"},
 		{"Calls", ""},
@@ -446,6 +450,11 @@ func (m Model) viewHelp() string {
 		{"[ ]", "select an hour in the tokens chart"},
 		{"t", "back to now"},
 		{"v", "per provider / stacked"},
+		{"Updates", ""},
+		{"status", m.updateStatus()},
+		{"enter", "on Updates: check now · install the new release · restart into it"},
+		{"← →", "on Updates: daily check on/off"},
+		{"CLI", "tokmon update · tokmon update --check · tokmon update --auto off"},
 	}
 	var b strings.Builder
 	b.WriteString(title.Render("Keyboard shortcuts") + "\n")
@@ -456,7 +465,7 @@ func (m Model) viewHelp() string {
 		}
 		b.WriteString("  " + valueStyle.Render(padRight(r[0], 16)) + r[1] + "\n")
 	}
-	b.WriteString("\n" + dim.Render("esc close"))
+	b.WriteString("\n" + dim.Render("U open Updates · esc close"))
 	return boxStyle.Render(b.String())
 }
 

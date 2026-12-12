@@ -183,3 +183,54 @@ func (m Model) updateBadge() string {
 	}
 	return ""
 }
+
+// updatesItemIndex is the menu row of Updates.
+func updatesItemIndex() int {
+	for i, it := range menuItems() {
+		if it.label == "Updates" {
+			return i
+		}
+	}
+	return 0
+}
+
+// updateStatus is one line for the help panel.
+func (m Model) updateStatus() string {
+	u := m.upd
+	cur := version.String()
+	how := "via " + u.plan.Method.String()
+	if u.plan.Method == update.Unknown {
+		how = u.plan.Reason
+	}
+	last := "not checked yet"
+	if !u.st.CheckedAt.IsZero() {
+		last = "checked " + u.st.CheckedAt.Local().Format("02 Jan 15:04")
+	}
+	auto := "daily check on"
+	if !m.a.UpdateCheckEnabled() {
+		auto = "daily check off"
+	}
+	state := cur
+	switch {
+	case u.installed != "":
+		state = cur + " → " + u.installed + " installed, restart to use it"
+	case u.st.Newer(cur):
+		state = cur + " → " + u.st.Latest + " available"
+	case u.st.Latest != "":
+		state = cur + " · up to date"
+	}
+	return state + " · " + last + " · " + auto + " · " + how
+}
+
+// updateKey is the footer hint while an update waits.
+func (m Model) updateKey() string {
+	switch {
+	case m.upd.installed != "":
+		return okStyle.Render("U restart into " + m.upd.installed)
+	case m.upd.installing:
+		return ""
+	case m.upd.st.Newer(version.String()):
+		return warnStyle.Render("U update " + m.upd.st.Latest)
+	}
+	return ""
+}
