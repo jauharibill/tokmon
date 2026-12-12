@@ -50,6 +50,52 @@ only, no token). After a 429 tokmon honours `Retry-After` or backs off
 Change the interval with `"claude_oauth_interval_sec": 600` in the config
 (minimum 60).
 
+### Export and MCP (agents, Slack, Telegram)
+
+```sh
+tokmon export                         # JSON, last 7 days, to stdout
+tokmon export --format text --range 30d
+tokmon export --format png --range today        # dashboard image; prints its path
+tokmon export --format png --out usage.png --provider claude-code
+```
+
+Ranges: `today` (per hour), `7d`, `30d`, `90d` (per day), `all` (from the first call,
+several days per bar when needed) — the same buckets as the dashboard. Project paths
+are left out unless `--projects` is given (they can name clients). The image and
+JSON carry the cost basis note; unpriced models are listed and excluded from costs.
+In the dashboard: `m` → Export overview.
+
+`tokmon mcp` is an MCP server on stdio with four read-only tools:
+
+| tool | returns |
+|---|---|
+| `usage_overview` | text summary + PNG dashboard (cost and tokens per hour/day by provider, limits, top models) |
+| `usage_data` | the same report as JSON (`structuredContent`) |
+| `usage_limits` | Claude 5h/weekly and Codex windows with reset time and freshness |
+| `recent_calls` | latest calls with model, tokens and cost |
+
+It never reads the Keychain or calls Anthropic on its own: Claude limits come from the
+shared OAuth result the dashboard last fetched (labelled "as of"), else the estimate.
+Pass `tokmon mcp --claude-oauth` to let tool calls refresh them (same 5-minute shared
+cache and 429 backoff).
+
+Register it (use the absolute path; agents may run without your shell PATH):
+
+```sh
+hermes mcp add tokmon -- ~/go/bin/tokmon mcp           # Hermes (Slack/Telegram gateway)
+claude mcp add -s user tokmon -- ~/go/bin/tokmon mcp   # Claude Code
+```
+
+opencode (`~/.config/opencode/opencode.json`):
+
+```json
+{ "mcp": { "tokmon": { "type": "local", "command": ["/Users/you/go/bin/tokmon", "mcp"] } } }
+```
+
+In Hermes the chart arrives as an image block, which Hermes caches; it is posted to
+Slack/Telegram when the agent's reply includes that attachment (the tool description
+asks it to). Ask e.g. "how much AI usage this week? show the chart".
+
 ### Sources on/off
 
 Switch Claude Code, Codex or opencode off when you don't want them read or

@@ -71,3 +71,36 @@ func backoff(n int, retryAfter time.Duration) time.Duration {
 	d := time.Minute << min(n, 5)
 	return min(d, 30*time.Minute)
 }
+
+// LimitsOffline returns limits without touching the Keychain or the network:
+// Codex from logs, Claude from the shared OAuth result when OAuth is on and
+// a result exists (Updated = when it was fetched), else the log estimate.
+// Exports and the MCP server use this so a headless call never blocks on a
+// macOS keychain prompt.
+func (a *App) LimitsOffline(now time.Time) []model.LimitStatus {
+	out := append([]model.LimitStatus(nil), a.Store.Limits()...)
+	if !a.SourceEnabled("claude-code") {
+		return out
+	}
+	if a.OAuthEnabled() {
+		if sh := loadShared(); len(sh.Limits) > 0 {
+			for _, l := range sh.Limits {
+				l.Updated = sh.FetchedAt
+				out = append(out, l)
+			}
+			return out
+		}
+	}
+	return append(out, limits.ClaudeEstimate(a.Store.Events(), now, a.Cfg))
+}
+
+// EnabledSources lists the sources that are on.
+func (a *App) EnabledSources() []string {
+	var on []string
+	for _, n := range SourceNames {
+		if a.SourceEnabled(n) {
+			on = append(on, n)
+		}
+	}
+	return on
+}

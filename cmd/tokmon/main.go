@@ -5,6 +5,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"log"
 	"os"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/jauharibill/tokmon/internal/agg"
 	"github.com/jauharibill/tokmon/internal/app"
+	"github.com/jauharibill/tokmon/internal/mcp"
 	"github.com/jauharibill/tokmon/internal/pricing"
 	"github.com/jauharibill/tokmon/internal/report"
 	"github.com/jauharibill/tokmon/internal/tui"
@@ -24,6 +26,9 @@ Usage:
   tokmon --once [--since 7d] [--provider codex]
   tokmon prices update       refresh the price table from LiteLLM
   tokmon doctor              check data sources and the Claude OAuth chain step by step
+  tokmon export [--format json|text|png] [--range 7d] [--provider codex] [--projects] [--out file]
+                             usage report for agents, scripts and chat (png: dashboard image)
+  tokmon mcp                 MCP server on stdio (tools: usage overview with chart image, usage data, limits, calls)
   tokmon sources             show which sources are on
   tokmon sources on|off <claude|codex|opencode>...   switch sources (saved to config)
   tokmon sources toggle <name>...                    flip sources (saved to config)
@@ -47,6 +52,12 @@ func main() {
 
 	if len(os.Args) >= 2 && os.Args[1] == "doctor" {
 		os.Exit(doctor())
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "export" {
+		os.Exit(exportCmd(os.Args[2:]))
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "mcp" {
+		os.Exit(mcpCmd(os.Args[2:]))
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "sources" {
 		os.Exit(sourcesCmd(os.Args[2:]))
@@ -174,6 +185,78 @@ func sourcesCmd(args []string) int {
 	}
 	if len(args) > 0 {
 		fmt.Println("saved to", app.ConfigPath())
+	}
+	return 0
+}
+
+func exportCmd(args []string) int {
+	fs := flag.NewFlagSet("export", flag.ExitOnError)
+	formatF := fs.String("format", "json", "json, text or png")
+	rangeF := fs.String("range", "7d", "today, 7d, 30d, 90d or all")
+	provider := fs.String("provider", "", "only this provider: claude-code, codex, opencode")
+	projects := fs.Bool("projects", false, "include the per-project breakdown (project paths may name clients)")
+	out := fs.String("out", "", "output file; default stdout (png: saved under the cache dir, path printed)")
+	sources := fs.String("sources", "", "only these sources this run: claude,codex,opencode")
+	_ = fs.Parse(args)
+
+	rng, err := agg.NormalizeRange(*rangeF)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	srcs, err := app.ParseSources(*sources)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	a := app.New(app.Options{Sources: srcs})
+	a.Store.Load()
+	a.Refresh()
+	now := time.Now()
+	ov := report.Build(a.Store.Events(), a.LimitsOffline(now), a.EnabledSources(), now,
+		report.Options{Range: rng, Provider: *provider, Projects: *projects})
+	b, err := report.Render(ov, *formatF)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	switch {
+	case *out == "" && *formatF == "png":
+		p, err := report.SaveImage(b, "overview-"+rng, now)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Println(p)
+	case *out == "" || *out == "-":
+		os.Stdout.Write(b)
+	default:
+		if err := os.WriteFile(*out, b, 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Fprintln(os.Stderr, "wrote", *out)
+	}
+	return 0
+}
+
+func mcpCmd(args []string) int {
+	fs := flag.NewFlagSet("mcp", flag.ExitOnError)
+	live := fs.Bool("claude-oauth", false, "let tool calls refresh exact Claude limits (keychain + network, shared 5-min cache); default: use the last shared result or the estimate")
+	sources := fs.String("sources", "", "only these sources: claude,codex,opencode")
+	_ = fs.Parse(args)
+	srcs, err := app.ParseSources(*sources)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	a := app.New(app.Options{Sources: srcs})
+	a.Store.Load()
+	logger := log.New(os.Stderr, "tokmon mcp: ", log.LstdFlags)
+	s := &mcp.Server{App: a, LiveClaude: *live, Log: logger}
+	if err := s.Serve(context.Background(), os.Stdin, os.Stdout); err != nil {
+		logger.Println(err)
+		return 1
 	}
 	return 0
 }

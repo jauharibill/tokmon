@@ -572,36 +572,18 @@ type period struct {
 	now    time.Time
 }
 
-// rangeDays is the number of calendar days the selected range covers.
-func (m Model) rangeDays(now time.Time) int {
-	if d := ranges[m.rangeIdx].days; d > 0 {
-		return d
-	}
+// firstEvent is the time of the earliest loaded event (zero when none).
+func (m Model) firstEvent() time.Time {
 	if len(m.evs) == 0 {
-		return 7
+		return time.Time{}
 	}
-	return agg.DaysBetween(m.evs[0].Time.Local(), now) + 1
+	return m.evs[0].Time
 }
 
 // costPeriod buckets evs for the selected range so it fits in plot columns.
 func (m Model) costPeriod(evs []model.UsageEvent, now time.Time, plot int) period {
-	p := period{k: 1, now: now}
-	if ranges[m.rangeIdx].name == "today" {
-		p.hourly = true
-		p.span = "today"
-		p.bs = agg.Series(evs, now, time.Hour, now.Hour()+1)
-	} else {
-		n := m.rangeDays(now)
-		if n > plot {
-			p.k = (n + plot - 1) / plot
-		}
-		p.bs = agg.Merge(agg.Series(evs, now, 24*time.Hour, n), p.k)
-		if ranges[m.rangeIdx].days > 0 {
-			p.span = fmt.Sprintf("last %d days", n)
-		} else {
-			p.span = "all time, since " + agg.DayStart(now).AddDate(0, 0, -(n-1)).Format("02 Jan 2006")
-		}
-	}
+	ap := agg.NewPeriod(ranges[m.rangeIdx].name, evs, m.firstEvent(), now, plot)
+	p := period{bs: ap.Buckets, hourly: ap.Hourly, k: ap.K, span: ap.Span, now: now}
 	c := len(p.bs)
 	if c*2-1 <= plot {
 		p.gap = 1

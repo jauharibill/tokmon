@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/jauharibill/tokmon/internal/app"
 	"github.com/jauharibill/tokmon/internal/format"
 	"github.com/jauharibill/tokmon/internal/pricing"
+	"github.com/jauharibill/tokmon/internal/report"
 )
 
 type overlayKind int
@@ -216,6 +218,31 @@ func menuItems() []menuItem {
 					n, err := pricing.Update()
 					return pricesUpdatedMsg{n, err}
 				}
+			},
+		},
+		{
+			label: "Export overview",
+			value: func(m Model) string { return "PNG + JSON · " + ranges[m.rangeIdx].name },
+			hint:  "Save the dashboard image and JSON for the current range and provider (for chat, reports, agents) · CLI: tokmon export",
+			act: func(m *Model, dir int) tea.Cmd {
+				now := time.Now()
+				ov := report.Build(m.evs, m.limits, m.a.EnabledSources(), now,
+					report.Options{Range: ranges[m.rangeIdx].name, Provider: m.provider()})
+				img, err := report.PNG(ov)
+				if err != nil {
+					m.setToast("export failed: "+err.Error(), true)
+					return nil
+				}
+				p, err := report.SaveImage(img, "overview-"+ranges[m.rangeIdx].name, now)
+				if err != nil {
+					m.setToast("export failed: "+err.Error(), true)
+					return nil
+				}
+				js, _ := report.Render(ov, "json")
+				jp := strings.TrimSuffix(p, ".png") + ".json"
+				_ = os.WriteFile(jp, js, 0o600)
+				m.setToast("saved "+p+" (+ .json)", false)
+				return nil
 			},
 		},
 		{
