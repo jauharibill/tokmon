@@ -74,6 +74,15 @@ func (a *App) diagnose(ctx context.Context, forceOAuth bool) []Check {
 	} else {
 		add("sources", "opencode", "ok", db)
 	}
+	cpdb := filepath.Join(home, ".copilot", "session-store.db")
+	if off("copilot", "Copilot CLI") {
+	} else if _, err := os.Stat(cpdb); err != nil {
+		add("sources", "Copilot CLI", "warn", cpdb+" not found")
+	} else if _, err := exec.LookPath("sqlite3"); err != nil {
+		add("sources", "Copilot CLI", "fail", "sqlite3 CLI not on PATH")
+	} else {
+		add("sources", "Copilot CLI", "ok", cpdb)
+	}
 	// These tools keep logs, but no token counts, so they cannot be monitored.
 	for _, s := range []struct{ name, dir string }{
 		{"Qwen Code logs", filepath.Join(home, ".qwen")},

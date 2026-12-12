@@ -1,8 +1,8 @@
 # Install tokmon (instructions for an AI agent)
 
 You are an AI coding agent. The user asked you to install **tokmon**, a terminal
-dashboard for AI token usage, cost and limits. It covers Claude Code, Codex CLI and
-opencode, pi and omp, and works from the logs those tools write locally.
+dashboard for AI token usage, cost and limits. It covers Claude Code, Codex CLI,
+opencode, pi, omp and Copilot CLI, and works from the logs those tools write locally.
 
 Follow these steps in order. Run the commands yourself and read their output.
 
@@ -96,7 +96,7 @@ None of these commands touch the Keychain or the network.
 "$TOKMON" export --format text --range today       # today's usage as plain text
 ```
 
-The first command lists `claude-code`, `codex`, `opencode`, `pi` and `omp` with on/off. The second
+The first command lists `claude-code`, `codex`, `opencode`, `pi`, `omp` and `copilot` with on/off. The second
 prints a summary starting with `tokmon · all providers · today`.
 
 Zero calls is fine if the user has not used those tools on this machine today. Try
@@ -189,6 +189,6 @@ Tell the user:
   3. Unregister it from each app (`claude mcp remove -s user tokmon`,
      `hermes mcp remove tokmon`, or delete the `tokmon` entry from the config file).
 - **tokmon only reads other tools' logs**, so uninstalling it never touches
-  Claude Code, Codex, opencode, pi or omp data.
+  Claude Code, Codex, opencode, pi, omp or Copilot CLI data.
 
 More: the MCP tutorial at https://github.com/jauharibill/tokmon/blob/main/docs/MCP.md.

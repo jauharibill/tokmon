@@ -15,7 +15,7 @@ import (
 	"github.com/jauharibill/tokmon/internal/source"
 )
 
-const cacheVersion = 4 // bump whenever a parser changes what it emits
+const cacheVersion = 5 // bump whenever a parser changes what it emits
 
 type unit struct {
 	Source string

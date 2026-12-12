@@ -125,7 +125,7 @@ All tools are read-only. `range` is one of:
 - `7d` (the default), `30d`, `90d`: per day;
 - `all`: from the first call, with several days per bar when needed.
 
-`provider` is `claude-code`, `codex`, `opencode`, `pi`, `omp`, or empty for all.
+`provider` is `claude-code`, `codex`, `opencode`, `pi`, `omp`, `copilot`, or empty for all.
 
 | Tool | Arguments | Returns |
 |---|---|---|

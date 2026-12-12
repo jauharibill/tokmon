@@ -39,6 +39,7 @@ var (
 		"opencode":    hex("#4F8EF7"),
 		"pi":          hex("#B07CF0"),
 		"omp":         hex("#3CC6C6"),
+		"copilot":     hex("#E86A9A"),
 	}
 	fallbackCols = []color.RGBA{hex("#B07CF0"), hex("#E0A030"), hex("#3CC6C6"), hex("#E86A9A")}
 )

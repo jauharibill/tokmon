@@ -15,7 +15,7 @@ import "time"
 type UsageEvent struct {
 	ID           string // dedupe key, unique per provider call
 	Time         time.Time
-	Provider     string // claude-code, codex, opencode
+	Provider     string // claude-code, codex, opencode, pi, omp, copilot
 	Model        string
 	Session      string
 	Project      string

@@ -29,7 +29,7 @@ type Options struct {
 }
 
 // SourceNames are the canonical source names.
-var SourceNames = []string{"claude-code", "codex", "opencode", "pi", "omp"}
+var SourceNames = []string{"claude-code", "codex", "opencode", "pi", "omp", "copilot"}
 
 // SourceName maps user spellings (claude, cc, oc…) to a source name.
 func SourceName(s string) (string, bool) {
@@ -44,6 +44,8 @@ func SourceName(s string) (string, bool) {
 		return "pi", true
 	case "omp", "oh-my-pi", "ohmy pi":
 		return "omp", true
+	case "copilot", "gh-copilot", "github-copilot", "ghcp":
+		return "copilot", true
 	}
 	return "", false
 }
@@ -61,7 +63,7 @@ func ParseSources(list string) ([]string, error) {
 		}
 		n, ok := SourceName(f)
 		if !ok {
-			return nil, fmt.Errorf("unknown source %q (use claude, codex, opencode, pi, omp or all)", f)
+			return nil, fmt.Errorf("unknown source %q (use claude, codex, opencode, pi, omp, copilot or all)", f)
 		}
 		out = append(out, n)
 	}

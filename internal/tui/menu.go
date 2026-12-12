@@ -55,7 +55,7 @@ func cycle(i, n, dir int) int {
 	return ((i+dir)%n + n) % n
 }
 
-var sourceLabels = map[string]string{"claude-code": "Claude Code", "codex": "Codex", "opencode": "opencode", "pi": "pi", "omp": "omp"}
+var sourceLabels = map[string]string{"claude-code": "Claude Code", "codex": "Codex", "opencode": "opencode", "pi": "pi", "omp": "omp", "copilot": "Copilot CLI"}
 
 func sourceItem(name string) menuItem {
 	return menuItem{
@@ -126,6 +126,7 @@ func menuItems() []menuItem {
 		sourceItem("opencode"),
 		sourceItem("pi"),
 		sourceItem("omp"),
+		sourceItem("copilot"),
 		{
 			label: "Claude limits",
 			value: func(m Model) string {
@@ -437,7 +438,7 @@ func (m Model) viewHelp() string {
 		{"1-4 / tab", "switch tab"},
 		{"r", "cycle range (today, 7d, 30d, 90d, all)"},
 		{"p", "cycle provider"},
-		{"S", "switch sources on/off (Claude Code, Codex, opencode, pi, omp)"},
+		{"S", "switch sources on/off (Claude Code, Codex, opencode, pi, omp, Copilot CLI)"},
 		{"U", "updates: check, install, restart (menu → Updates)"},
 		{"u", "refresh now"},
 		{"q", "quit"},

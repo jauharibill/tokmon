@@ -35,6 +35,7 @@ func All(home string) []Source {
 		NewOpencode(home),
 		NewPi(home),
 		NewOmp(home),
+		NewCopilot(home),
 	}
 }
 

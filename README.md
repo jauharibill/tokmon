@@ -3,17 +3,18 @@
 **[tokmon.bill.web.id](https://tokmon.bill.web.id)**
 
 A terminal dashboard for AI token usage: cost per call, usage charts and remaining
-usage limits for **Claude Code**, **Codex CLI**, **opencode**, **pi** and **omp**. It reads the logs
-those tools already write on your machine, so it needs no API key and never uploads
-your usage. It only goes online for three things:
+usage limits for **Claude Code**, **Codex CLI**, **opencode**, **pi**, **omp** and
+**Copilot CLI**. It reads the logs those tools already write on your machine, so it
+needs no API key and never uploads your usage. It only goes online for three things:
 - `tokmon prices update`, which downloads prices from GitHub;
 - the optional exact Claude limits, which call api.anthropic.com;
 - a daily check for a new tokmon release, one GET to the GitHub API that sends no data
   ([turn it off](#updates)).
 
 Agents can use it too. `tokmon mcp` is an MCP server that returns a usage summary and
-a chart image, so Claude Code, Claude Desktop, Codex, opencode, pi, omp or Hermes (in Slack and
-Telegram) can answer "how much did I use this week?" with the chart.
+a chart image, so Claude Code, Claude Desktop, Codex, opencode, pi, omp, Copilot CLI
+or Hermes (in Slack and Telegram) can answer "how much did I use this week?" with the
+chart.
 
 ![Overview tab](docs/screenshots/overview.png)
 
@@ -57,8 +58,8 @@ Prebuilt binaries for macOS and Linux (arm64, amd64) are on the
 [releases page](https://github.com/jauharibill/tokmon/releases/latest), with SHA-256
 checksums. `tokmon version` prints the installed version.
 
-Or from a clone: `go build -o bin/tokmon ./cmd/tokmon`. opencode support needs the
-`sqlite3` CLI, which is preinstalled on macOS.
+Or from a clone: `go build -o bin/tokmon ./cmd/tokmon`. opencode and Copilot CLI support need
+the `sqlite3` CLI, which is preinstalled on macOS.
 
 | Source | Location | What is read |
 |---|---|---|
@@ -67,6 +68,7 @@ Or from a clone: `go build -o bin/tokmon ./cmd/tokmon`. opencode support needs t
 | opencode | `~/.local/share/opencode/opencode.db` | assistant messages (current `session_message` and older `message` schema, via `sqlite3 -readonly`) |
 | pi | `~/.pi/agent/sessions/**/*.jsonl` | assistant messages, each with its token counts and the cost pi computes itself |
 | omp | `~/.omp/agent/sessions/**/*.jsonl` | the same session format as pi (omp is a fork) |
+| Copilot CLI | `~/.copilot/session-store.db` | one row per model call in `assistant_usage_events` (via `sqlite3 -readonly`) |
 
 Gemini CLI, Qwen Code and Qoder are not included: their local logs carry no token data.
 `tokmon doctor` says so for the ones it finds on your machine.
@@ -170,7 +172,7 @@ scanned, but its cached data is kept, so switching it back on is instant.
 ```bash
 tokmon sources                      # show which are on
 tokmon sources off codex            # saved to ~/.config/tokmon/config.json
-tokmon sources on claude opencode   # names: claude, codex, opencode, pi, omp, all
+tokmon sources on claude opencode   # names: claude, codex, opencode, pi, omp, copilot, all
 tokmon sources toggle opencode
 tokmon --sources claude,opencode    # this run only, nothing saved
 ```
@@ -217,11 +219,12 @@ You can also set `"update_check": false` in the config, or `TOKMON_NO_UPDATE_CHE
 - **Models without a price**, such as router aliases like `frontier`, show as `?` and
   are **excluded** from totals. Exports list them. Models named `*-free` or `:free`
   cost $0. For opencode, pi and omp, the cost the tool reports itself is used when it is
-  above 0.
+  above 0. Copilot CLI's own figure is in credits (nano AIU), not USD, so list prices
+  are applied instead.
 - **Token semantics differ by tool.**
   - Claude, opencode, pi and omp report `input` without cache.
-  - Codex/OpenAI include `cached_input_tokens` in `input_tokens`, and reasoning tokens
-    in `output`.
+  - Codex and Copilot (OpenAI semantics) include cached tokens in `input`, and
+    reasoning tokens in `output`.
   - tokmon normalises all of these into separate, non-overlapping fields, so nothing
     is counted twice.
 

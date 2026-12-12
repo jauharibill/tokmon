@@ -22,6 +22,7 @@ var (
 		"opencode":    lipgloss.Color("#4F8EF7"),
 		"pi":          lipgloss.Color("#B07CF0"),
 		"omp":         lipgloss.Color("#3CC6C6"),
+		"copilot":     lipgloss.Color("#E86A9A"),
 	}
 )
 

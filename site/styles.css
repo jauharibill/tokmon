@@ -17,6 +17,7 @@
   --oc: #4F8EF7;
   --pi: #B07CF0;
   --omp: #3CC6C6;
+  --cp: #E86A9A;
   --ok: #4CAF7A;
   --mono: "Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --sans: "Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -147,6 +148,7 @@ td:first-child { white-space: nowrap; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 8px; }
 .dot.cc { background: var(--cc); } .dot.cx { background: var(--cx); } .dot.oc { background: var(--oc); }
 .dot.pi { background: var(--pi); } .dot.omp { background: var(--omp); }
+.dot.cp { background: var(--cp); }
 
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 40px; margin: 0; }
 .facts div { border-left: 2px solid var(--line); padding-left: 16px; }
