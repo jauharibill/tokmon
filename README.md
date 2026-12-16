@@ -1,6 +1,11 @@
-# tokmon
+# tokmon: AI token usage, cost and limits dashboard for Claude Code, Codex and opencode
 
-**[tokmon.bill.web.id](https://tokmon.bill.web.id)**
+[![Release](https://img.shields.io/github/v/release/jauharibill/tokmon)](https://github.com/jauharibill/tokmon/releases/latest)
+[![Homebrew](https://img.shields.io/badge/homebrew-jauharibill%2Ftap%2Ftokmon-orange)](https://github.com/jauharibill/homebrew-tap)
+[![Go](https://img.shields.io/github/go-mod/go-version/jauharibill/tokmon)](go.mod)
+[![MCP server](https://img.shields.io/badge/MCP-server-8A63D2)](docs/MCP.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Website](https://img.shields.io/badge/website-tokmon.bill.web.id-E3A57C)](https://tokmon.bill.web.id)
 
 A terminal dashboard for AI token usage: cost per call, usage charts and remaining
 usage limits for **Claude Code**, **Codex CLI**, **opencode**, **pi**, **omp** and
@@ -207,6 +212,37 @@ tokmon update --auto off     # no daily check (also: m → Updates → ←/→)
 You can also set `"update_check": false` in the config, or `TOKMON_NO_UPDATE_CHECK=1`.
 `tokmon doctor` shows the version, the install method and the latest release.
 
+## FAQ
+
+**How much am I spending on Claude Code?**
+Run `tokmon`. The Overview tab shows tokens and cost for today, 7, 30 or 90 days,
+and the Calls tab lists every request with its own cost. `tokmon --once --since 7d`
+prints the same as text.
+
+**How much of my Claude Code 5-hour limit is left?**
+By default tokmon estimates the current 5-hour block from your logs. For the exact
+percentages Claude Code shows, turn on `m` → Claude limits (see [Limits](#limits)).
+Codex 5-hour and weekly limits are read exactly from its logs.
+
+**Does tokmon need an API key or upload my usage?**
+No. It reads the logs Claude Code, Codex CLI, opencode, pi, omp and Copilot CLI
+already write on your machine. The only network calls are listed at the top of
+this README, and each can be turned off.
+
+**My bill is lower than the cost tokmon shows. Why?**
+tokmon shows the API list price of your tokens. On Claude Pro/Max or ChatGPT
+Plus/Pro you pay the subscription instead; see
+[How to read the numbers](#how-to-read-the-numbers).
+
+**Can Claude Code or a chat bot answer "how much did I use this week?"**
+Yes. `tokmon mcp` is an MCP server that returns a usage summary and the dashboard
+chart, see [MCP server](#mcp-server-agents-slack-telegram).
+
+**Is this the `tokmon` on npm or another Homebrew formula?**
+No. Several unrelated projects use the name. This one is written in Go and installs
+with `brew install jauharibill/tap/tokmon` or
+`go install github.com/jauharibill/tokmon/cmd/tokmon@latest`.
+
 ## How to read the numbers
 
 - **Cost is the API-equivalent cost** (list price × tokens). On subscription plans
@@ -259,6 +295,12 @@ TOKMON_DEMO_HOME=/tmp/demo go test ./internal/demo -run Write && HOME=/tmp/demo 
 
 The website lives in `site/` (static HTML/CSS, no JS); `sh site/build.sh` assembles it
 with `docs/install.md`, `docs/MCP.md` and the screenshots. Deploy notes: `site/README.md`.
+
+## Related
+
+- [aswap](https://github.com/jauharibill/aswap): when Claude Code, Codex CLI or
+  OpenCode hits its usage limit, continue the same session on your next account.
+  tokmon shows the limits of every aswap profile.
 
 ## License
 
