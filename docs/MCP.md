@@ -121,7 +121,7 @@ MCP protocol versions `2025-06-18`, `2025-03-26` and `2024-11-05`.
 ## 4. Tools
 
 All tools are read-only. `range` is one of:
-- `today`: per hour;
+- `24h`: per hour over the last 24 hours;
 - `7d`, `30d` (the default), `90d`: per day;
 - `all`: from the first call, with several days per bar when needed.
 
@@ -176,9 +176,9 @@ can rely on the same fields.
 it with a Telegram bot from cron, with the token in an environment variable:
 
 ```bash
-IMG="$(tokmon export --format png --range today)"
+IMG="$(tokmon export --format png --range 24h)"
 curl -s -F chat_id="$TELEGRAM_CHAT_ID" -F photo=@"$IMG" \
-  -F caption="$(tokmon export --format text --range today | head -2)" \
+  -F caption="$(tokmon export --format text --range 24h | head -2)" \
   "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendPhoto"
 ```
 

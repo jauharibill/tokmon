@@ -113,7 +113,7 @@ fallback poll), and only changed files are re-parsed (the cache is at
 | Key | Action |
 |---|---|
 | `1`–`4`, `tab` | switch tab |
-| `r` | range: `today` (per hour), `7d`, `30d`, `90d` (per day), `all` (from the first call, several days per bar if needed). The range in the header applies to every tab and chart; it starts at `30d`. |
+| `r` | range: `24h` (rolling last 24 hours, per hour), `7d`, `30d`, `90d` (per day), `all` (from the first call, several days per bar if needed). The range in the header applies to every tab and chart; it starts at `30d`. |
 | `p` | provider filter |
 | `S` | switch sources on/off |
 | `U` | updates: check, install, restart (opens menu → Updates) |
@@ -135,7 +135,7 @@ ticks from 0, and prints the value of each bar when there is room.
 ```bash
 tokmon export                                   # JSON, last 30 days, to stdout
 tokmon export --format text --range 30d         # plain text, readable in chat
-tokmon export --format png --range today        # image under ~/Library/Caches/tokmon/exports; prints the path
+tokmon export --format png --range 24h          # image under ~/Library/Caches/tokmon/exports; prints the path
 tokmon export --format png --out usage.png --provider claude-code
 ```
 

@@ -9,16 +9,18 @@ import (
 )
 
 // RangeNames are the ranges every view understands, in cycle order.
-var RangeNames = []string{"today", "7d", "30d", "90d", "all"}
+// "24h" is a rolling last-24-hours window, not a calendar day.
+var RangeNames = []string{"24h", "7d", "30d", "90d", "all"}
 
 // DefaultRange is the range used when none is given: the dashboard on
 // start, `tokmon export` and the MCP tools.
 const DefaultRange = "30d"
 
-// RangeDays is the fixed day count of a range (0 for "all"; 1 for "today").
+// RangeDays is the fixed day count of a range (0 for "all"; 1 for "24h",
+// which is read as a rolling 24-hour window).
 func RangeDays(name string) (int, bool) {
 	switch name {
-	case "today":
+	case "24h":
 		return 1, true
 	case "7d":
 		return 7, true
@@ -32,14 +34,15 @@ func RangeDays(name string) (int, bool) {
 	return 0, false
 }
 
-// Period is the cost series for a range: one bar per hour today, one per
-// day, or one per K days when the range has more days than maxBars.
+// Period is the cost series for a range: one bar per hour of the last 24
+// hours, one per day, or one per K days when the range has more days than
+// maxBars.
 type Period struct {
 	Range   string   `json:"range"`
 	Buckets []Bucket `json:"-"`
 	Hourly  bool     `json:"hourly"`
 	K       int      `json:"days_per_bar"`
-	Span    string   `json:"span"` // "today", "last 7 days", "all time, since 25 May 2026"
+	Span    string   `json:"span"` // "last 24 hours", "last 7 days", "all time, since 25 May 2026"
 	Start   time.Time
 	End     time.Time
 }
@@ -48,9 +51,9 @@ type Period struct {
 // overall (used by "all"); maxBars limits the bar count (<=0: unlimited).
 func NewPeriod(rangeName string, evs []model.UsageEvent, first, now time.Time, maxBars int) Period {
 	p := Period{Range: rangeName, K: 1, End: now}
-	if rangeName == "today" {
-		p.Hourly, p.Span = true, "today"
-		p.Buckets = Series(evs, now, time.Hour, now.Hour()+1)
+	if rangeName == "24h" || rangeName == "today" { // "today" is the old name of this range
+		p.Hourly, p.Span = true, "last 24 hours"
+		p.Buckets = Series(evs, now, time.Hour, 24)
 	} else {
 		n, _ := RangeDays(rangeName)
 		if n == 0 {
@@ -126,8 +129,8 @@ func NormalizeRange(s string) (string, error) {
 		return DefaultRange, nil
 	case "7", "7d", "week", "7days":
 		return "7d", nil
-	case "1d", "day", "24h":
-		return "today", nil
+	case "1d", "day", "24h", "today":
+		return "24h", nil
 	case "30", "month", "30days":
 		return "30d", nil
 	case "90", "90days":
@@ -136,5 +139,5 @@ func NormalizeRange(s string) (string, error) {
 	if _, ok := RangeDays(s); ok {
 		return s, nil
 	}
-	return "", fmt.Errorf("unknown range %q (use today, 7d, 30d, 90d or all)", s)
+	return "", fmt.Errorf("unknown range %q (use 24h, 7d, 30d, 90d or all)", s)
 }

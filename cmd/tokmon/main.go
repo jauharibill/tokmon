@@ -204,7 +204,7 @@ func sourcesCmd(args []string) int {
 func exportCmd(args []string) int {
 	fs := flag.NewFlagSet("export", flag.ExitOnError)
 	formatF := fs.String("format", "json", "json, text or png")
-	rangeF := fs.String("range", agg.DefaultRange, "today, 7d, 30d, 90d or all")
+	rangeF := fs.String("range", agg.DefaultRange, "24h, 7d, 30d, 90d or all")
 	provider := fs.String("provider", "", "only this provider: claude-code, codex, opencode, pi, omp, copilot")
 	projects := fs.Bool("projects", false, "include the per-project breakdown (project paths may name clients)")
 	out := fs.String("out", "", "output file; default stdout (png: saved under the cache dir, path printed)")

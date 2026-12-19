@@ -93,7 +93,7 @@ None of these commands touch the Keychain or the network.
 
 ```bash
 "$TOKMON" sources                                  # which sources are on
-"$TOKMON" export --format text --range today       # today's usage as plain text
+"$TOKMON" export --format text --range 24h       # usage of the last 24 hours as plain text
 ```
 
 The first command lists `claude-code`, `codex`, `opencode`, `pi`, `omp` and `copilot` with on/off. The second

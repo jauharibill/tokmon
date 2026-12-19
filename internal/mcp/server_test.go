@@ -106,13 +106,13 @@ func TestTools(t *testing.T) {
 	s := testServer(t)
 	res := rpc(t, s,
 		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"usage_overview","arguments":{"range":"7d"}}}`,
-		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"usage_data","arguments":{"range":"today"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"usage_data","arguments":{"range":"24h"}}}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"usage_limits","arguments":{}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"recent_calls","arguments":{"limit":5}}}`,
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"usage_overview","arguments":{"range":"fortnight"}}}`,
 		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"usage_overview","arguments":{"bogus":1}}}`,
 		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"no_such_tool","arguments":{}}}`,
-		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"usage_data","arguments":{"range":"today","image":false}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"usage_data","arguments":{"range":"24h","image":false}}}`,
 		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"usage_limits","arguments":{"image":false}}}`,
 	)
 	// Overview: text + a decodable PNG; no project path unless asked.
@@ -128,7 +128,7 @@ func TestTools(t *testing.T) {
 	if strings.Contains(text, "MEDIA:") {
 		t.Fatal("server must not write MEDIA: directives")
 	}
-	// Data: structured JSON with today's single call, plus the chart by default.
+	// Data: structured JSON with the single call of the last 24h, plus the chart by default.
 	dataRes := result(t, res[1])
 	dataText := dataRes["content"].([]any)
 	if len(dataText) != 3 {
@@ -140,7 +140,7 @@ func TestTools(t *testing.T) {
 	}
 	checkPNG(t, dataText[1].(map[string]any))
 	data := dataRes["structuredContent"].(map[string]any)
-	if data["totals"].(map[string]any)["calls"].(float64) != 1 || data["range"] != "today" {
+	if data["totals"].(map[string]any)["calls"].(float64) != 1 || data["range"] != "24h" {
 		t.Fatalf("usage_data: %v", data["totals"])
 	}
 	// Limits: text + the chart.

@@ -34,8 +34,8 @@ func TestBuildAndRender(t *testing.T) {
 	if p := Build(evs, lims, nil, now, Options{Range: "7d", Projects: true}); len(p.Projects) == 0 {
 		t.Fatal("projects requested but missing")
 	}
-	if today := Build(evs, lims, nil, now, Options{Range: "today"}); today.Totals.Calls != 2 || len(today.Series.Points) != 11 {
-		t.Fatalf("today: %+v %d", today.Totals, len(today.Series.Points))
+	if day := Build(evs, lims, nil, now, Options{Range: "24h"}); day.Totals.Calls != 2 || len(day.Series.Points) != 24 {
+		t.Fatalf("24h: %+v %d", day.Totals, len(day.Series.Points))
 	}
 	for _, f := range []string{"json", "text", "png"} {
 		b, err := Render(ov, f)

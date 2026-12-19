@@ -45,8 +45,8 @@ var tabNames = []string{"Overview", "Calls", "Charts", "Breakdown"}
 
 var ranges = []struct {
 	name string
-	days int // 0 = special
-}{{"today", 1}, {"7d", 7}, {"30d", 30}, {"90d", 90}, {"all", 0}}
+	days int // 0 = special; 1 = rolling last 24h, not a calendar day
+}{{"24h", 1}, {"7d", 7}, {"30d", 30}, {"90d", 90}, {"all", 0}}
 
 // defaultRangeIdx is the index of agg.DefaultRange in ranges.
 func defaultRangeIdx() int {
@@ -230,8 +230,11 @@ func (m Model) provider() string {
 
 func (m Model) since(now time.Time) time.Time {
 	r := ranges[m.rangeIdx]
-	if r.days == 0 {
+	switch r.days {
+	case 0:
 		return time.Time{}
+	case 1:
+		return now.Add(-24 * time.Hour) // "24h" is a rolling window
 	}
 	return agg.DayStart(now).AddDate(0, 0, -(r.days - 1))
 }
@@ -766,7 +769,7 @@ type period struct {
 	k      int // days per bar (daily only)
 	colW   int
 	gap    int
-	span   string // "today", "last 7 days", "since 01 Oct 2026"
+	span   string // "last 24 hours", "last 7 days", "since 01 Oct 2026"
 	now    time.Time
 }
 
@@ -806,7 +809,7 @@ func (p period) title() string { return "Cost per " + p.unit() }
 
 func (p period) caption() string {
 	if p.hourly {
-		return "Y: USD · X: hour of day, today"
+		return "Y: USD · X: hour, last 24h"
 	}
 	if p.k > 1 {
 		return fmt.Sprintf("Y: USD · X: date (each bar = %d days), %s", p.k, p.span)
