@@ -14,7 +14,7 @@ Ask the user before you do any of the following:
 - turn on exact Claude limits (`claude_oauth`).
 
 Never do any of the following:
-- use `sudo`;
+- use `sudo`, except for the apt package manager commands in Route C (ask the user first);
 - read Keychain items or credential files;
 - print tokens.
 
@@ -42,7 +42,7 @@ command -v tokmon && tokmon version
 
 Pick **one** route.
 
-### Route A: Homebrew (no Go needed)
+### Route A: Homebrew (macOS or Linux, no Go needed)
 
 Use this when `brew` is installed.
 
@@ -50,6 +50,24 @@ Use this when `brew` is installed.
 brew install jauharibill/tap/tokmon      # updating: brew upgrade jauharibill/tap/tokmon
 TOKMON="$(brew --prefix)/bin/tokmon"
 ```
+
+### Route C: apt (Debian or Ubuntu, no Go needed)
+
+Use this on Debian or Ubuntu when the system package manager is preferred. The
+commands need `sudo`; **ask the user before running them**.
+
+```bash
+curl -fsSL https://tokmon.bill.web.id/deb/tokmon.asc \
+  | sudo tee /etc/apt/keyrings/tokmon.asc >/dev/null
+echo "deb [signed-by=/etc/apt/keyrings/tokmon.asc] https://tokmon.bill.web.id/deb stable main" \
+  | sudo tee /etc/apt/sources.list.d/tokmon.list
+sudo apt update && sudo apt install tokmon
+TOKMON=/usr/bin/tokmon
+```
+
+Later updates: `sudo apt update && sudo apt install --only-upgrade tokmon`.
+`tokmon update` detects an apt install and tells the user to run that command instead of
+replacing the binary behind dpkg's back.
 
 ### Route B: Go
 
@@ -177,14 +195,16 @@ Tell the user:
 ## Update and uninstall
 
 - **Update:** run `"$TOKMON" update`. It installs the latest release the same way
-  tokmon was installed, and `"$TOKMON" update --check` only reports. If the installed
+  tokmon was installed, and `"$TOKMON" update --check` only reports. For apt installs,
+  run `sudo apt update && sudo apt install --only-upgrade tokmon`. If the installed
   version does not know `update` yet (v0.4.0), use `brew upgrade jauharibill/tap/tokmon`
   or run route B again.
 - **Update check:** tokmon checks GitHub for a new release once a day. That is one GET
   request, and it sends no usage data. If the user wants it off, run
   `"$TOKMON" update --auto off`.
 - **Uninstall:**
-  1. Remove the binary: `brew uninstall tokmon` for route A, otherwise `rm "$TOKMON"`.
+  1. Remove the binary: `brew uninstall tokmon` for route A, `sudo apt remove tokmon`
+     for route C, otherwise `rm "$TOKMON"`.
   2. Remove tokmon's own config and cache, after asking the user. The config is
      `~/.config/tokmon/`. The cache is `~/Library/Caches/tokmon/` on macOS or
      `~/.cache/tokmon/` on Linux.

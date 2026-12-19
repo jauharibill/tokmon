@@ -33,7 +33,7 @@
  "applicationCategory": "DeveloperApplication",
  "applicationSubCategory": "Command-line tool",
  "operatingSystem": "macOS, Linux",
- "softwareVersion": "0.9.0",
+ "softwareVersion": "0.10.0",
  "keywords": "token usage, AI cost, Claude Code, Codex, opencode, Copilot CLI, Hermes, Kilo Code, Cline, Qwen Code, DeepSeek Harness, usage limits, MCP server, TUI",
  "license": "https://opensource.org/licenses/MIT",
  "isAccessibleForFree": true,
@@ -81,7 +81,7 @@
       <p class="cta">
         <a class="btn primary" href="#install">Install</a>
         <a class="btn" href="https://github.com/jauharibill/tokmon">GitHub</a>
-        <a class="btn ghost" href="https://github.com/jauharibill/tokmon/releases/latest">v0.9.0 · MIT</a>
+        <a class="btn ghost" href="https://github.com/jauharibill/tokmon/releases/latest">v0.10.0 · MIT</a>
       </p>
     </div>
 
@@ -120,9 +120,10 @@
       <p class="alt-lang">In Indonesian:</p>
       <pre class="prompt"><code>Baca https://tokmon.bill.web.id/install.md lalu install tokmon.</code></pre>
       <p class="small">The <a href="/install.md">guide</a> is written for agents. It has the
-        agent check your setup, install tokmon with Homebrew or Go, and verify it. The agent
-        asks you before it installs Go, changes your <code>PATH</code> or registers the MCP
-        server. It never uses <code>sudo</code> and never reads your Keychain.</p>
+        agent check your setup, install tokmon with Homebrew, Go or apt, and verify it. The
+        agent asks you before it installs Go, uses <code>sudo</code> for the apt repository,
+        changes your <code>PATH</code> or registers the MCP server. It never reads your
+        Keychain.</p>
     </div>
     <div class="paste plain">
       <h2>Or install it yourself</h2>
@@ -130,9 +131,18 @@
       <pre><code>brew install jauharibill/tap/tokmon</code></pre>
       <p>Or with Go 1.21 or newer:</p>
       <pre><code>go install github.com/jauharibill/tokmon/cmd/tokmon@latest</code></pre>
+      <p>On Debian or Ubuntu, from apt:</p>
+      <pre><code>curl -fsSL https://tokmon.bill.web.id/deb/tokmon.asc \
+  | sudo tee /etc/apt/keyrings/tokmon.asc &gt;/dev/null
+echo "deb [signed-by=/etc/apt/keyrings/tokmon.asc] \
+  https://tokmon.bill.web.id/deb stable main" \
+  | sudo tee /etc/apt/sources.list.d/tokmon.list
+sudo apt update &amp;&amp; sudo apt install tokmon</code></pre>
       <p class="small">Prebuilt binaries for macOS and Linux are on the
         <a href="https://github.com/jauharibill/tokmon/releases/latest">releases page</a>.
-        tokmon is tested on macOS and is MIT licensed. Then run <code>tokmon</code>.</p>
+        Prebuilt <code>.deb</code> packages (amd64 and arm64) are published in the apt
+        repository. tokmon is tested on macOS and is MIT licensed. Then run
+        <code>tokmon</code>.</p>
     </div>
   </section>
 

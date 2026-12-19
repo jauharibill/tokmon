@@ -61,7 +61,18 @@ go install github.com/jauharibill/tokmon/cmd/tokmon@latest   # Go 1.21+ (fetches
 tokmon                                                       # open the dashboard
 ```
 
-Prebuilt binaries for macOS and Linux (arm64, amd64) are on the
+On Debian or Ubuntu, from the apt repository:
+
+```bash
+curl -fsSL https://tokmon.bill.web.id/deb/tokmon.asc \
+  | sudo tee /etc/apt/keyrings/tokmon.asc >/dev/null
+echo "deb [signed-by=/etc/apt/keyrings/tokmon.asc] https://tokmon.bill.web.id/deb stable main" \
+  | sudo tee /etc/apt/sources.list.d/tokmon.list
+sudo apt update && sudo apt install tokmon
+sudo apt install --only-upgrade tokmon   # later, to update
+```
+
+Prebuilt binaries for macOS and Linux (arm64, amd64) and `.deb` packages are on the
 [releases page](https://github.com/jauharibill/tokmon/releases/latest), with SHA-256
 checksums. `tokmon version` prints the installed version.
 
@@ -210,6 +221,7 @@ reinstalls itself the way it was installed:
 | Homebrew | `brew update` then `brew upgrade jauharibill/tap/tokmon` |
 | `go install` | `go install github.com/jauharibill/tokmon/cmd/tokmon@vX.Y.Z` into the same folder |
 | Release binary | downloads the archive, checks its SHA-256 against `checksums.txt`, and replaces the binary |
+| apt (`.deb`) | `sudo apt update && sudo apt install --only-upgrade tokmon` |
 
 After an install, press `enter` on **Updates** again to restart the dashboard into the
 new version.

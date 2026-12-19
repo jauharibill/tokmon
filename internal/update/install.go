@@ -32,6 +32,7 @@ const (
 	Homebrew
 	GoInstall
 	Binary
+	Apt
 )
 
 func (m Method) String() string {
@@ -42,6 +43,8 @@ func (m Method) String() string {
 		return "go install"
 	case Binary:
 		return "release binary"
+	case Apt:
+		return "apt"
 	}
 	return "unknown"
 }
@@ -63,6 +66,8 @@ func (p Plan) Command(tag string) string {
 		return "go install " + Module + "@" + tag
 	case Binary:
 		return "download " + AssetName(tag) + ", verify SHA-256, replace " + p.Exe
+	case Apt:
+		return "sudo apt update && sudo apt install --only-upgrade tokmon"
 	}
 	return ""
 }
@@ -99,6 +104,12 @@ func detect(exe, ldVersion, modVersion string, lookPath func(string) (string, er
 		p.Method, p.Tool = Homebrew, brew
 		return p
 	}
+	// apt keeps its receipts here; replacing the binary behind dpkg's back
+	// would leave the package database describing a file it no longer owns.
+	if isAptInstall(exe) {
+		p.Method = Apt
+		return p
+	}
 	if ldVersion != "" {
 		p.Method = Binary
 		if err := writableDir(filepath.Dir(exe)); err != nil {
@@ -117,6 +128,18 @@ func detect(exe, ldVersion, modVersion string, lookPath func(string) (string, er
 	}
 	p.Reason = "development build; update the source and rebuild"
 	return p
+}
+
+// dpkgList is the receipt apt writes for the tokmon package; tests point it
+// elsewhere.
+var dpkgList = "/var/lib/dpkg/info/tokmon.list"
+
+func isAptInstall(exe string) bool {
+	if !strings.HasPrefix(exe, "/usr/bin/") && !strings.HasPrefix(exe, "/usr/sbin/") {
+		return false
+	}
+	_, err := os.Stat(dpkgList)
+	return err == nil
 }
 
 func writableDir(dir string) error {
@@ -168,6 +191,8 @@ func Install(ctx context.Context, plan Plan, st State, tag string) (Result, erro
 			return res, err
 		}
 		res.Exe = plan.Exe
+	case Apt:
+		return res, errors.New("tokmon is installed by apt: run \"sudo apt update && sudo apt install --only-upgrade tokmon\"")
 	default:
 		return res, errors.New(plan.Reason)
 	}

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -131,6 +132,34 @@ func TestDetect(t *testing.T) {
 		if p := detect("/x/bin/tokmon", "", mv, look); p.Method != Unknown {
 			t.Fatalf("dev %q: %+v", mv, p)
 		}
+	}
+}
+
+func TestDetectApt(t *testing.T) {
+	dir := t.TempDir()
+	receipt := filepath.Join(dir, "tokmon.list")
+	old := dpkgList
+	dpkgList = receipt
+	t.Cleanup(func() { dpkgList = old })
+	look := func(name string) (string, error) { return "/usr/bin/" + name, nil }
+
+	// No receipt yet: a binary in /usr/bin is still just a binary.
+	if p := detect("/usr/bin/tokmon", "v0.9.0", "", look); p.Method == Apt {
+		t.Fatalf("apt without dpkg receipt: %+v", p)
+	}
+	if err := os.WriteFile(receipt, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := detect("/usr/bin/tokmon", "v0.9.0", "", look)
+	if p.Method != Apt {
+		t.Fatalf("apt install: %+v", p)
+	}
+	if cmd := p.Command("v0.10.0"); !strings.Contains(cmd, "apt install --only-upgrade tokmon") {
+		t.Fatalf("command = %q", cmd)
+	}
+	// A go install into ~/go/bin is not dpkg's, receipt or not.
+	if p := detect(filepath.Join(dir, "tokmon"), "", "v0.9.0", look); p.Method != GoInstall {
+		t.Fatalf("go install under an apt receipt: %+v", p)
 	}
 }
 
