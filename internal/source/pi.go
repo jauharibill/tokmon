@@ -71,10 +71,23 @@ type piUsage struct {
 }
 
 type piMessage struct {
-	Role     string   `json:"role"`
-	Model    string   `json:"model"`
-	Provider string   `json:"provider"`
-	Usage    *piUsage `json:"usage"`
+	Role       string   `json:"role"`
+	Model      string   `json:"model"`
+	Provider   string   `json:"provider"`
+	DurationMs int64    `json:"durationMs"` // pi
+	Duration   float64  `json:"duration"`   // omp, in seconds
+	Usage      *piUsage `json:"usage"`
+}
+
+// piDuration is the wall-clock time of one message, in either spelling.
+func (m piMessage) piDuration() time.Duration {
+	switch {
+	case m.DurationMs > 0:
+		return time.Duration(m.DurationMs) * time.Millisecond
+	case m.Duration > 0:
+		return time.Duration(m.Duration * float64(time.Second))
+	}
+	return 0
 }
 
 type piLine struct {
@@ -123,6 +136,7 @@ func (p *PiLike) Parse(path string) (Result, error) {
 				CacheRead:  u.CacheRead,
 				CacheWrite: u.CacheWrite,
 				Out:        u.Output,
+				Duration:   m.piDuration(),
 			}
 			if u.Cost != nil && u.Cost.Total > 0 {
 				ev.ReportedCost = u.Cost.Total

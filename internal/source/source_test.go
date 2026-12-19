@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/jauharibill/tokmon/internal/model"
 	"github.com/jauharibill/tokmon/internal/pricing"
@@ -140,7 +141,7 @@ INSERT INTO session_message VALUES ('m1','s1','assistant',1000,'{"model":{"id":"
 -- legacy only
 INSERT INTO message VALUES ('m0','s1',500,'{"role":"assistant","providerID":"p","modelID":"gpt-5.4-mini","tokens":{"input":5,"output":1,"reasoning":0,"cache":{"read":0,"write":0}}}');
 -- new only, plus a non-assistant row and a row without usage
-INSERT INTO session_message VALUES ('m2','s1','assistant',2000,'{"model":{"id":"gpt-5.4-mini","providerID":"9router"},"time":{"created":2000},"tokens":{"input":100,"output":20,"reasoning":5,"cache":{"read":300,"write":0}}}');
+INSERT INTO session_message VALUES ('m2','s1','assistant',2000,'{"model":{"id":"gpt-5.4-mini","providerID":"9router"},"time":{"created":2000,"completed":4500},"tokens":{"input":100,"output":20,"reasoning":5,"cache":{"read":300,"write":0}}}');
 INSERT INTO session_message VALUES ('u1','s1','user',1500,'{}');
 INSERT INTO session_message VALUES ('m3','s1','assistant',2500,'{"model":{"id":"x","providerID":"y"},"time":{"created":2500}}');
 `
@@ -163,6 +164,13 @@ INSERT INTO session_message VALUES ('m3','s1','assistant',2500,'{"model":{"id":"
 	}
 	if got["oc:m1"].Model != "gpt-5.4-mini" { // new schema wins for migrated rows
 		t.Fatalf("m1: %+v", got["oc:m1"])
+	}
+	// created/completed become a wall-clock duration, which turns into speed.
+	if e := got["oc:m2"]; e.Duration != 2500*time.Millisecond || e.Speed() != 10 {
+		t.Fatalf("m2 duration: %+v speed %v", e.Duration, e.Speed())
+	}
+	if e := got["oc:m1"]; e.Duration != 0 { // no completed logged
+		t.Fatalf("m1 duration: %v", e.Duration)
 	}
 }
 

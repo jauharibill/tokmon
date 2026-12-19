@@ -89,9 +89,9 @@ and Hermes support need the `sqlite3` CLI, which is preinstalled on macOS.
 |---|---|---|
 | Claude Code | `~/.claude/projects/**/*.jsonl` (including subagents) | tokens per response, 5m/1h cache, fast mode, advisor-tool sub-calls |
 | Codex CLI | `~/.codex/sessions/**/*.jsonl` | `token_usage_record` per response (falls back to `token_count`), **5h/weekly limits** |
-| opencode | `~/.local/share/opencode/opencode.db` | assistant messages (current `session_message` and older `message` schema, via `sqlite3 -readonly`) |
-| pi | `~/.pi/agent/sessions/**/*.jsonl` | assistant messages, each with its token counts and the cost pi computes itself |
-| omp | `~/.omp/agent/sessions/**/*.jsonl` | the same session format as pi (omp is a fork) |
+| opencode | `~/.local/share/opencode/opencode.db` | assistant messages with created/completed times for speed (current `session_message` and older `message` schema, via `sqlite3 -readonly`) |
+| pi | `~/.pi/agent/sessions/**/*.jsonl` | assistant messages, each with its token counts, duration and the cost pi computes itself |
+| omp | `~/.omp/agent/sessions/**/*.jsonl` | the same session format as pi, duration in seconds (omp is a fork) |
 | Copilot CLI | `~/.copilot/session-store.db` | one row per model call in `assistant_usage_events` (via `sqlite3 -readonly`) |
 | Hermes | `~/.hermes/state.db` and `~/.hermes/profiles/*/state.db` | `session_model_usage` rows per session and model (via `sqlite3 -readonly`) |
 | Kilo Code | `~/.local/share/kilo/kilo.db` | assistant messages in `message` / `session_message` (via `sqlite3 -readonly`) |
@@ -126,8 +126,9 @@ so you can tell the chart is live even when nothing arrives.
 
 - **Overview**: cost cards (today, 7 days, month, all time), limit gauges, and cost per
   minute/hour/day for the selected range (`T` shows tokens instead of cost).
-- **Calls**: a table of every call. `/` filters, `s` sorts by time, cost or tokens,
-  `enter` shows details.
+- **Calls**: a table of every call, with **speed** (output tokens per second, `—` when
+  the tool logs no duration). `/` filters, `s` sorts by time, cost or tokens, `enter`
+  shows details.
 - **Charts**: one panel per provider, each with its own scale. Each panel has tokens per
   hour over the last 24h and cost for the selected range. `←/→` selects a bar and `[`/`]`
   selects an hour; the ▶ line shows the exact cost, tokens and calls. `v` switches to a

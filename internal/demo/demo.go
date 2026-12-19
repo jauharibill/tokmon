@@ -212,10 +212,14 @@ INSERT INTO session_v2 VALUES ('demo-oc','/Users/demo/oss/tokmon');
 			if r.IntN(3) == 0 {
 				model, prov = "gpt-5.6-sol", "openai"
 			}
+			out := int64(50 + r.IntN(900))
+			// opencode logs created/completed, which tokmon turns into a
+			// speed; pick 15-120 output tokens per second plus 1s of overhead.
+			secs := float64(out)/float64(15+r.IntN(105)) + 1
 			data, _ := json.Marshal(map[string]any{
 				"model": map[string]any{"id": model, "providerID": prov},
-				"time":  map[string]any{"created": t.UnixMilli()},
-				"tokens": map[string]any{"input": 500 + r.IntN(9000), "output": 50 + r.IntN(900), "reasoning": r.IntN(200),
+				"time":  map[string]any{"created": t.UnixMilli(), "completed": t.Add(time.Duration(secs * float64(time.Second))).UnixMilli()},
+				"tokens": map[string]any{"input": 500 + r.IntN(9000), "output": out, "reasoning": r.IntN(200),
 					"cache": map[string]any{"read": 4000 + r.IntN(60000), "write": 0}},
 			})
 			fmt.Fprintf(&sql, "INSERT INTO session_message VALUES ('demo_oc_%d','demo-oc','assistant',%d,'%s');\n",

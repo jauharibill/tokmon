@@ -43,6 +43,20 @@ func Cost(v float64, priced bool) string {
 	return USD(v)
 }
 
+// Speed renders output tokens per second ("42 t/s", "8.5 t/s", "1.2k t/s");
+// "—" when the tool logged no duration.
+func Speed(v float64) string {
+	switch {
+	case v <= 0:
+		return "—"
+	case v >= 1000:
+		return Compact(v) + " t/s"
+	case v >= 10:
+		return fmt.Sprintf("%.0f t/s", v)
+	}
+	return fmt.Sprintf("%.1f t/s", v)
+}
+
 // Until renders a countdown like "2h13m" or "3d4h".
 func Until(t, now time.Time) string {
 	if t.IsZero() {

@@ -25,11 +25,20 @@ type UsageEvent struct {
 	CacheWrite1h int64
 	Out          int64
 	Reasoning    int64
-	Fast         bool    // Claude fast mode (priced at 2x)
-	Advisor      bool    // Claude advisor-tool sub-call, billed on top of the main call
-	CostUSD      float64 // API-equivalent cost; valid only when Priced
-	Priced       bool    // false when the model is missing from the price table
-	ReportedCost float64 // cost the tool itself logged, if any (opencode)
+	Fast         bool          // Claude fast mode (priced at 2x)
+	Advisor      bool          // Claude advisor-tool sub-call, billed on top of the main call
+	CostUSD      float64       // API-equivalent cost; valid only when Priced
+	Priced       bool          // false when the model is missing from the price table
+	ReportedCost float64       // cost the tool itself logged, if any (opencode)
+	Duration     time.Duration // wall-clock time of the call; 0 = not logged
+}
+
+// Speed is output tokens per second, 0 when the source logged no duration.
+func (e UsageEvent) Speed() float64 {
+	if e.Duration <= 0 || e.Out == 0 {
+		return 0
+	}
+	return float64(e.Out) / e.Duration.Seconds()
 }
 
 // TotalTokens is every token the call touched.

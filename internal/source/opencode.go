@@ -45,6 +45,7 @@ const opencodeLegacy = `SELECT id, session_id,
   json_extract(data,'$.providerID') AS provider,
   json_extract(data,'$.modelID') AS model,
   COALESCE(json_extract(data,'$.time.created'), time_created) AS created,
+  COALESCE(json_extract(data,'$.time.completed'), 0) AS completed,
   COALESCE(json_extract(data,'$.path.root'), json_extract(data,'$.path.cwd'), '') AS root,
   COALESCE(json_extract(data,'$.cost'), 0) AS cost,
   COALESCE(json_extract(data,'$.tokens.input'), 0) AS input,
@@ -62,6 +63,7 @@ const opencodeV2 = `SELECT m.id AS id, m.session_id AS session_id,
   json_extract(m.data,'$.model.providerID') AS provider,
   json_extract(m.data,'$.model.id') AS model,
   COALESCE(json_extract(m.data,'$.time.created'), m.time_created) AS created,
+  COALESCE(json_extract(m.data,'$.time.completed'), 0) AS completed,
   COALESCE(s.directory, '') AS root,
   COALESCE(json_extract(m.data,'$.cost'), 0) AS cost,
   COALESCE(json_extract(m.data,'$.tokens.input'), 0) AS input,
@@ -103,6 +105,7 @@ type opencodeRow struct {
 	Provider   string  `json:"provider"`
 	Model      string  `json:"model"`
 	Created    int64   `json:"created"`
+	Completed  int64   `json:"completed"`
 	Root       string  `json:"root"`
 	Cost       float64 `json:"cost"`
 	Input      int64   `json:"input"`
@@ -110,6 +113,15 @@ type opencodeRow struct {
 	Reasoning  int64   `json:"reasoning"`
 	CacheRead  int64   `json:"cache_read"`
 	CacheWrite int64   `json:"cache_write"`
+}
+
+// durationMs turns the logged created/completed pair into a wall-clock
+// duration; 0 when the tool did not log a completion time.
+func durationMs(created, completed int64) time.Duration {
+	if created <= 0 || completed <= created {
+		return 0
+	}
+	return time.Duration(completed-created) * time.Millisecond
 }
 
 func (o *Opencode) Parse(p string) (Result, error) {
@@ -149,6 +161,7 @@ func (o *Opencode) Parse(p string) (Result, error) {
 			Out:          r.Output + r.Reasoning,
 			Reasoning:    r.Reasoning,
 			ReportedCost: r.Cost,
+			Duration:     durationMs(r.Created, r.Completed),
 		})
 	}
 	return res, nil

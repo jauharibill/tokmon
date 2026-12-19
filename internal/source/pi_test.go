@@ -20,7 +20,7 @@ func TestPiParse(t *testing.T) {
 	log := `{"type":"session","version":3,"id":"s1","timestamp":"2026-11-15T14:51:49.522Z","cwd":"/Users/t/app"}
 {"type":"model_change","id":"c1","timestamp":"2026-11-15T14:51:54.790Z","provider":"anthropic","modelId":"claude-opus-4-8"}
 {"type":"message","id":"m1","timestamp":"2026-11-15T14:52:03.362Z","message":{"role":"user","content":"hi"}}
-{"type":"message","id":"m2","timestamp":"2026-11-15T14:52:04.024Z","message":{"role":"assistant","model":"claude-opus-4-8","provider":"anthropic","usage":{"input":100,"output":20,"cacheRead":1000,"cacheWrite":50,"totalTokens":1170,"cost":{"total":0.0123}}}}
+{"type":"message","id":"m2","timestamp":"2026-11-15T14:52:04.024Z","message":{"role":"assistant","model":"claude-opus-4-8","provider":"anthropic","durationMs":2000,"usage":{"input":100,"output":20,"cacheRead":1000,"cacheWrite":50,"totalTokens":1170,"cost":{"total":0.0123}}}}
 {"type":"message","id":"m3","timestamp":"2026-11-15T14:52:06.456Z","message":{"role":"assistant","model":"claude-opus-4-8","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"total":0}}}}
 {"type":"custom","id":"x1","timestamp":"2026-11-15T14:52:07.000Z","customType":"note"}
 {"type":"message","id":"m4","timestamp":"2026-11-15T14:53:00.000Z","message":{"role":"assistant","usage":{"input":5,"output":7,"totalTokens":12}}}
@@ -55,6 +55,9 @@ func TestPiParse(t *testing.T) {
 	if e.ReportedCost != 0.0123 {
 		t.Fatalf("reported cost: %v", e.ReportedCost)
 	}
+	if e.Duration != 2*time.Second || e.Speed() != 10 { // durationMs -> 20 tokens / 2s
+		t.Fatalf("duration: %v speed %v", e.Duration, e.Speed())
+	}
 	if want := time.Date(2026, 11, 15, 14, 52, 4, 24000000, time.UTC); !e.Time.Equal(want) {
 		t.Fatalf("time: %v", e.Time)
 	}
@@ -74,7 +77,7 @@ func TestOmpUsesSameFormat(t *testing.T) {
 	}
 	log := `{"type":"session","version":3,"id":"o1","timestamp":"2026-11-10T02:32:47.832Z","cwd":"/tmp"}
 {"type":"model_change","id":"c1","timestamp":"2026-11-10T02:32:47.927Z","model":"commandcode/claude-sonnet-5"}
-{"type":"message","id":"m1","timestamp":"2026-11-10T02:33:00.000Z","message":{"role":"assistant","usage":{"input":4,"output":781,"cacheRead":0,"cacheWrite":18610,"totalTokens":19395,"cost":{"total":0.0041}}}}
+{"type":"message","id":"m1","timestamp":"2026-11-10T02:33:00.000Z","message":{"role":"assistant","duration":1.5,"usage":{"input":4,"output":781,"cacheRead":0,"cacheWrite":18610,"totalTokens":19395,"cost":{"total":0.0041}}}}
 `
 	if err := os.WriteFile(filepath.Join(dir, "s.jsonl"), []byte(log), 0o644); err != nil {
 		t.Fatal(err)
@@ -101,5 +104,8 @@ func TestOmpUsesSameFormat(t *testing.T) {
 	}
 	if e.CacheWrite != 18610 || e.ReportedCost != 0.0041 {
 		t.Fatalf("fields: %+v", e)
+	}
+	if e.Duration != 1500*time.Millisecond || e.Speed() != 781.0/1.5 { // omp logs seconds
+		t.Fatalf("duration: %v speed %v", e.Duration, e.Speed())
 	}
 }

@@ -46,6 +46,7 @@ const kiloLegacy = `SELECT m.id AS id, m.session_id AS session_id,
   json_extract(m.data,'$.providerID') AS provider,
   json_extract(m.data,'$.modelID') AS model,
   COALESCE(json_extract(m.data,'$.time.created'), m.time_created) AS created,
+  COALESCE(json_extract(m.data,'$.time.completed'), 0) AS completed,
   COALESCE(s.directory, json_extract(m.data,'$.path.cwd'), '') AS root,
   COALESCE(json_extract(m.data,'$.cost'), 0) AS cost,
   COALESCE(json_extract(m.data,'$.tokens.input'), 0) AS input,
@@ -62,6 +63,7 @@ const kiloV2 = `SELECT m.id AS id, m.session_id AS session_id,
   json_extract(m.data,'$.model.providerID') AS provider,
   json_extract(m.data,'$.model.id') AS model,
   COALESCE(json_extract(m.data,'$.time.created'), m.time_created) AS created,
+  COALESCE(json_extract(m.data,'$.time.completed'), 0) AS completed,
   COALESCE(s.directory, json_extract(m.data,'$.path.cwd'), '') AS root,
   COALESCE(json_extract(m.data,'$.cost'), 0) AS cost,
   COALESCE(json_extract(m.data,'$.tokens.input'), 0) AS input,
@@ -98,6 +100,7 @@ type kiloRow struct {
 	Provider   string  `json:"provider"`
 	Model      string  `json:"model"`
 	Created    int64   `json:"created"`
+	Completed  int64   `json:"completed"`
 	Root       string  `json:"root"`
 	Cost       float64 `json:"cost"`
 	Input      int64   `json:"input"`
@@ -150,6 +153,7 @@ func (k *Kilo) Parse(p string) (Result, error) {
 			Out:          r.Output + r.Reasoning,
 			Reasoning:    r.Reasoning,
 			ReportedCost: r.Cost,
+			Duration:     durationMs(r.Created, r.Completed),
 		})
 	}
 	return res, nil

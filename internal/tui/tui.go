@@ -1075,7 +1075,8 @@ func (m *Model) layoutTable() {
 	fixed := []table.Column{
 		{Title: "Time", Width: 14}, {Title: "Provider", Width: 11}, {Title: "Model", Width: 22},
 		{Title: "Project", Width: 10}, {Title: "Input", Width: 7}, {Title: "Cache R", Width: 8},
-		{Title: "Cache W", Width: 8}, {Title: "Output", Width: 7}, {Title: "Cost", Width: 9},
+		{Title: "Cache W", Width: 8}, {Title: "Output", Width: 7}, {Title: "Speed", Width: 8},
+		{Title: "Cost", Width: 9},
 	}
 	used := 0
 	for _, c := range fixed {
@@ -1093,10 +1094,11 @@ func (m *Model) layoutTable() {
 			padLeft(format.Tokens(e.CacheRead), 8),
 			padLeft(format.Tokens(e.CacheWrite+e.CacheWrite1h), 8),
 			padLeft(format.Tokens(e.Out), 7),
+			padLeft(format.Speed(e.Speed()), 8),
 			padLeft(format.Cost(e.CostUSD, e.Priced), 9),
 		}
 	}
-	m.table.SetColumns(fixed) // always 9 columns, so existing rows stay valid
+	m.table.SetColumns(fixed) // always 10 columns, so existing rows stay valid
 	m.table.SetRows(rows)
 	h := m.h - 8
 	if m.detail {
@@ -1153,6 +1155,7 @@ func (m Model) viewDetail() string {
 		fmt.Sprintf("session  %s", e.Session),
 		fmt.Sprintf("input %s · cache read %s · cache write 5m %s · cache write 1h %s", fmtInt(e.In), fmtInt(e.CacheRead), fmtInt(e.CacheWrite), fmtInt(e.CacheWrite1h)),
 		fmt.Sprintf("output %s (reasoning %s)%s%s", fmtInt(e.Out), fmtInt(e.Reasoning), ifs(e.Fast, " · fast mode (2x)"), ifs(e.Advisor, " · advisor-tool sub-call")),
+		ifs(e.Duration > 0, fmt.Sprintf("speed %s over %s", bold.Render(format.Speed(e.Speed())), e.Duration.Round(100*time.Millisecond))),
 		fmt.Sprintf("cost %s  %s", bold.Render(format.Cost(e.CostUSD, e.Priced)), dim.Render(price)),
 	}
 	return card.Width(max(40, m.w-4)).Render(strings.Join(lines, "\n")) + "\n"
