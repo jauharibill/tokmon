@@ -40,6 +40,8 @@ func (c *Claude) Units() ([]string, error) {
 
 func (c *Claude) Fingerprint(p string) (string, error) { return statFingerprint(p) }
 
+func (c *Claude) WatchDirs() []string { return []string{c.root} }
+
 type claudeLine struct {
 	Type      string `json:"type"`
 	Timestamp string `json:"timestamp"`

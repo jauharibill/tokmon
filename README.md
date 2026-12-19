@@ -12,7 +12,8 @@ usage limits for **Claude Code**, **Codex CLI**, **opencode**, **pi**, **omp** a
 **Copilot CLI**. It reads the logs those tools already write on your machine, so it
 needs no API key and never uploads your usage. It only goes online for three things:
 - `tokmon prices update`, which downloads prices from GitHub;
-- the optional exact Claude limits, which call api.anthropic.com;
+- the optional exact Claude limits, which call api.anthropic.com, and the optional
+  per-account Codex limits, which call chatgpt.com;
 - a daily check for a new tokmon release, one GET to the GitHub API that sends no data
   ([turn it off](#updates)).
 
@@ -94,8 +95,10 @@ tokmon update                            # install the latest release (see Updat
 
 ### Dashboard
 
-There are four tabs. Data refreshes every 5 seconds, and only changed files are
-re-parsed (the cache is at `~/Library/Caches/tokmon/state.gob`).
+There are four tabs. Charts update in real time: tokmon watches the log
+directories and re-reads within about a second of new activity (plus a 5-second
+fallback poll), and only changed files are re-parsed (the cache is at
+`~/Library/Caches/tokmon/state.gob`).
 
 - **Overview**: cost cards (today, 7 days, month, all time), limit gauges, and cost per
   day for the selected range.
@@ -110,7 +113,7 @@ re-parsed (the cache is at `~/Library/Caches/tokmon/state.gob`).
 | Key | Action |
 |---|---|
 | `1`–`4`, `tab` | switch tab |
-| `r` | range: `today` (per hour), `7d`, `30d`, `90d` (per day), `all` (from the first call, several days per bar if needed). The range in the header applies to every tab and chart. |
+| `r` | range: `today` (per hour), `7d`, `30d`, `90d` (per day), `all` (from the first call, several days per bar if needed). The range in the header applies to every tab and chart; it starts at `30d`. |
 | `p` | provider filter |
 | `S` | switch sources on/off |
 | `U` | updates: check, install, restart (opens menu → Updates) |
@@ -120,7 +123,7 @@ re-parsed (the cache is at `~/Library/Caches/tokmon/state.gob`).
 | `q` | quit |
 
 The **menu** (`m`) has range, provider, sources, Claude limits (estimate or exact
-OAuth), the Claude 5h budget, chart view, refresh, price update, **Updates**,
+OAuth), Codex limits (logs or the per-account usage API), the Claude 5h budget, chart view, refresh, price update, **Updates**,
 **Export overview** (PNG + JSON) and **Diagnostics**. Settings are saved to
 `~/.config/tokmon/config.json`.
 
@@ -130,7 +133,7 @@ ticks from 0, and prints the value of each bar when there is room.
 ### Export
 
 ```bash
-tokmon export                                   # JSON, last 7 days, to stdout
+tokmon export                                   # JSON, last 30 days, to stdout
 tokmon export --format text --range 30d         # plain text, readable in chat
 tokmon export --format png --range today        # image under ~/Library/Caches/tokmon/exports; prints the path
 tokmon export --format png --out usage.png --provider claude-code
@@ -280,9 +283,47 @@ with `brew install jauharibill/tap/tokmon` or
   - After a 429, tokmon follows `Retry-After` or waits 2 → 4 → 8 → 16 → 30 minutes, and
     keeps showing the last values meanwhile.
   - The interval is set by `"claude_oauth_interval_sec"` in the config.
-  - If several Keychain items exist, tokmon uses the valid token that expires last.
+  - Each account reads only its own Keychain item, so one account's limits are never
+    shown under another's name.
 - **Diagnostics:** `tokmon doctor` checks the OAuth chain step by step (Keychain →
-  token → endpoint → response).
+  token → endpoint → response), for every account.
+
+### Several accounts
+
+tokmon shows exact limits for each Claude Code and Codex account on the machine, one
+row per account, for example `claude-code (work) 5h`.
+
+- **Which accounts.** Each account is a config directory: `CLAUDE_CONFIG_DIR` for
+  Claude Code and `CODEX_HOME` for Codex. `main` is the default `~/.claude` or
+  `~/.codex`. The others come from:
+  - [aswap](https://github.com/jauharibill/aswap) profiles, read from
+    `~/.aswap/config.json`;
+  - an `"accounts"` list in `~/.config/tokmon/config.json`:
+
+    ```json
+    "accounts": [
+      {"provider": "claude", "name": "work", "dir": "~/claude-work"},
+      {"provider": "codex",  "name": "side", "dir": "~/codex-side"}
+    ]
+    ```
+- **Claude.** This needs exact limits on (`m` → Claude limits). Claude Code keeps the
+  login for `CLAUDE_CONFIG_DIR=<dir>` in the Keychain item
+  `Claude Code-credentials-<first 8 hex of sha256(dir)>`. macOS asks once per account
+  for access; choose **Always Allow**.
+- **Codex.** Turn this on with `m` → Codex limits, or `"codex_usage_api": true` in the
+  config. tokmon reads each account's login from `<CODEX_HOME>/auth.json`, or from the
+  `Codex Auth` Keychain item. It then calls the usage endpoint that Codex's `/status`
+  uses (`chatgpt.com/backend-api/wham/usage`). This is **experimental**: the endpoint
+  is undocumented. With it off, Codex limits come from the newest log. When several
+  accounts share one `sessions/` folder, as aswap profiles do, that row is labelled
+  `last used`.
+- **Tokens are never refreshed by tokmon.** A refresh could sign Claude Code or Codex
+  out. If an account's token has expired, tokmon shows its last values with their
+  time. Run the tool on that account once (for example `aswap run --profile work`) and
+  tokmon picks up the new token.
+- **The 5h estimate is per machine, not per account.** Profiles that share
+  `projects/` write to the same logs, so with several Claude accounts the estimate row
+  reads `claude-code (all accounts)`.
 
 ## Development
 

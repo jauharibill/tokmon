@@ -122,7 +122,7 @@ MCP protocol versions `2025-06-18`, `2025-03-26` and `2024-11-05`.
 
 All tools are read-only. `range` is one of:
 - `today`: per hour;
-- `7d` (the default), `30d`, `90d`: per day;
+- `7d`, `30d` (the default), `90d`: per day;
 - `all`: from the first call, with several days per bar when needed.
 
 `provider` is `claude-code`, `codex`, `opencode`, `pi`, `omp`, `copilot`, or empty for all.
@@ -131,7 +131,7 @@ All tools are read-only. `range` is one of:
 |---|---|---|
 | `usage_overview` | `range`, `provider`, `projects`, `image` (default true) | summary text and a 1200 px PNG. The PNG has cost and tokens per hour/day stacked by provider, totals, provider share, limits and top models. The image is also saved under `~/Library/Caches/tokmon/exports/` (newest 20 are kept). |
 | `usage_data` | `range`, `provider`, `projects`, `image` (default true) | the report as JSON text and in `structuredContent`: `totals`, `providers`, `models`, `series.points[]` (each with a `by_provider` split), `limits`, `unpriced_models`, `cost_basis` — plus the same PNG as a second block. The first text block stays pure JSON. |
-| `usage_limits` | `range` (chart only, default `7d`), `image` (default true) | Claude 5h/weekly and Codex windows with `used_pct`, `resets_at`, `source` (`exact` or `estimate`) and `as_of`, plus the chart for that range |
+| `usage_limits` | `range` (chart only, default `30d`), `image` (default true) | Claude 5h/weekly and Codex windows with `account` (when known, e.g. `main`, `work`), `used_pct`, `resets_at`, `source` (`exact` or `estimate`) and `as_of`, plus the chart for that range. With several accounts there is one window per account (README, "Several accounts"). |
 | `recent_calls` | `limit` (1–200, default 20), `provider`, `model` (substring), `projects` | the latest calls with time, model, tokens and cost |
 
 Every usage tool sends the chart image by default, so an agent in Slack or Telegram
@@ -156,9 +156,12 @@ can rely on the same fields.
   headless server started by a gateway must not hang on a Keychain prompt that nobody
   answers. Claude limits come from the last exact values the dashboard fetched (shown
   with "as of HH:MM"), or else from the log estimate.
+- **The same goes for every account.** Per-account Claude and Codex limits come from
+  the values the dashboard last fetched for that account.
 - **To let tool calls refresh exact Claude limits**, register the server with
   `tokmon mcp --claude-oauth`.
   - It uses the same shared 5-minute cache and 429 backoff as the dashboard.
+  - When `codex_usage_api` is on, it refreshes the Codex accounts too.
   - macOS asks once for Keychain access. Choose **Always Allow**.
   - Each rebuild of the binary asks again.
 - **Project paths are excluded** unless `projects: true` is passed.

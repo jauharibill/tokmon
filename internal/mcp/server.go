@@ -165,7 +165,7 @@ func textBlock(s string) map[string]any { return map[string]any{"type": "text", 
 // ---- tools ----
 
 var (
-	rangeProp = map[string]any{"type": "string", "enum": agg.RangeNames, "default": "7d",
+	rangeProp = map[string]any{"type": "string", "enum": agg.RangeNames, "default": agg.DefaultRange,
 		"description": "Time span: today (per hour), 7d/30d/90d (per day) or all (since the first call)."}
 	providerProp = map[string]any{"type": "string", "enum": append([]string{""}, app.SourceNames...), "default": "",
 		"description": "Only this provider; empty for all."}

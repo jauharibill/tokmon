@@ -56,3 +56,12 @@ func TestMerge(t *testing.T) {
 		t.Fatalf("end %v", bs[2].End)
 	}
 }
+
+func TestNormalizeRangeDefault(t *testing.T) {
+	if r, err := NormalizeRange(""); err != nil || r != "30d" {
+		t.Fatalf("empty range = %q, %v; want 30d", r, err)
+	}
+	if r, _ := NormalizeRange("7"); r != "7d" {
+		t.Fatalf("7 = %q, want 7d", r)
+	}
+}

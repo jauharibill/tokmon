@@ -78,8 +78,7 @@ func sourceItem(name string) menuItem {
 			}
 			m.setToast(sourceLabels[name]+" "+state, false)
 			m.applyEvents()
-			m.loading = true
-			return refreshCmd(m.a)
+			return m.startRefresh()
 		},
 	}
 }
@@ -135,20 +134,19 @@ func menuItems() []menuItem {
 				}
 				fetched, _ := m.a.OAuthShared()
 				switch {
-				case m.oauthErr != nil:
+				case errPart(m.oauthErr, "Claude ") != "":
 					return "OAuth (exact) · FAILED"
 				case fetched.IsZero():
 					return "OAuth (exact) · checking…"
 				}
 				return "OAuth (exact) · ok"
 			},
-			hint: "Exact 5h/weekly % via Claude's OAuth usage endpoint (token read from the macOS Keychain), or an estimate from logs",
+			hint: "Exact 5h/weekly % per account via Claude's OAuth usage endpoint (each account's token read from the macOS Keychain), or an estimate from logs",
 			act: func(m *Model, dir int) tea.Cmd {
 				if dir == 0 && m.a.OAuthEnabled() && m.a.OAuthStatus().NeedsUser {
 					m.a.RetryOAuth()
 					m.setToast("retrying Claude OAuth (macOS may ask to allow keychain access)…", false)
-					m.loading = true
-					return refreshCmd(m.a)
+					return m.startRefresh()
 				}
 				on := !m.a.OAuthEnabled()
 				if err := m.a.SetClaudeOAuth(on); err != nil {
@@ -158,8 +156,40 @@ func menuItems() []menuItem {
 				} else {
 					m.setToast("Claude limits: estimate from logs", false)
 				}
-				m.loading = true
-				return refreshCmd(m.a)
+				return m.startRefresh()
+			},
+		},
+		{
+			label: "Codex limits",
+			value: func(m Model) string {
+				if !m.a.CodexAPIEnabled() {
+					return "from logs"
+				}
+				fetched, _, _ := m.a.UsageState("codex")
+				switch {
+				case errPart(m.oauthErr, "Codex ") != "":
+					return "API (exact) · FAILED"
+				case fetched.IsZero():
+					return "API (exact) · checking…"
+				}
+				return "API (exact) · ok"
+			},
+			hint: "Exact 5h/weekly % per Codex account via the ChatGPT usage endpoint Codex /status uses (experimental), or the newest value in the Codex logs, which shows only the account that ran last",
+			act: func(m *Model, dir int) tea.Cmd {
+				if dir == 0 && m.a.CodexAPIEnabled() {
+					m.a.RetryOAuth()
+					m.setToast("retrying Codex limits…", false)
+					return m.startRefresh()
+				}
+				on := !m.a.CodexAPIEnabled()
+				if err := m.a.SetCodexAPI(on); err != nil {
+					m.setToast("could not save config: "+err.Error(), true)
+				} else if on {
+					m.setToast("Codex limits: per account from the usage API — checking…", false)
+				} else {
+					m.setToast("Codex limits: from logs", false)
+				}
+				return m.startRefresh()
 			},
 		},
 		{
@@ -202,7 +232,7 @@ func menuItems() []menuItem {
 		{
 			label: "Refresh now",
 			value: func(m Model) string { return "updated " + m.updated.Format("15:04:05") },
-			hint:  "Re-read logs and limits now (also happens every 5s)",
+			hint:  "Re-read logs and limits now (also on log activity, and every 5s)",
 			act: func(m *Model, dir int) tea.Cmd {
 				if m.loading {
 					return nil
@@ -300,8 +330,7 @@ func (m *Model) setBudget(v float64) tea.Cmd {
 	} else {
 		m.setToast("Claude 5h budget set to "+format.USD(v)+" (saved to config)", false)
 	}
-	m.loading = true
-	return refreshCmd(m.a)
+	return m.startRefresh()
 }
 
 func (m *Model) runDiag() tea.Cmd {
@@ -417,8 +446,13 @@ func (m Model) viewMenu() string {
 		hint = f(m)
 	}
 	if items[m.menuIdx].label == "Claude limits" && m.a.OAuthEnabled() {
-		if m.oauthErr != nil {
-			hint = "Last error: " + m.oauthErr.Error() + " · ←→ switch to estimate · Diagnostics for details"
+		if e := errPart(m.oauthErr, "Claude "); e != "" {
+			hint = "Last error: " + e + " · ←→ switch to estimate · Diagnostics for details"
+		}
+	}
+	if items[m.menuIdx].label == "Codex limits" && m.a.CodexAPIEnabled() {
+		if e := errPart(m.oauthErr, "Codex "); e != "" {
+			hint = "Last error: " + e + " · ←→ switch to logs · Diagnostics for details"
 		}
 	}
 	b.WriteString("\n" + dim.Width(labelW+valueW+2).Render(hint) + "\n\n")

@@ -27,7 +27,7 @@ Usage:
   tokmon --once [--since 7d] [--provider codex]
   tokmon prices update       refresh the price table from LiteLLM
   tokmon doctor              check data sources and the Claude OAuth chain step by step
-  tokmon export [--format json|text|png] [--range 7d] [--provider codex] [--projects] [--out file]
+  tokmon export [--format json|text|png] [--range 30d] [--provider codex] [--projects] [--out file]
                              usage report for agents, scripts and chat (png: dashboard image)
   tokmon mcp                 MCP server on stdio (tools: usage overview with chart image, usage data, limits, calls)
   tokmon sources             show which sources are on
@@ -204,7 +204,7 @@ func sourcesCmd(args []string) int {
 func exportCmd(args []string) int {
 	fs := flag.NewFlagSet("export", flag.ExitOnError)
 	formatF := fs.String("format", "json", "json, text or png")
-	rangeF := fs.String("range", "7d", "today, 7d, 30d, 90d or all")
+	rangeF := fs.String("range", agg.DefaultRange, "today, 7d, 30d, 90d or all")
 	provider := fs.String("provider", "", "only this provider: claude-code, codex, opencode, pi, omp, copilot")
 	projects := fs.Bool("projects", false, "include the per-project breakdown (project paths may name clients)")
 	out := fs.String("out", "", "output file; default stdout (png: saved under the cache dir, path printed)")

@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jauharibill/tokmon/internal/accounts"
 	"github.com/jauharibill/tokmon/internal/agg"
 	"github.com/jauharibill/tokmon/internal/model"
 )
@@ -74,6 +75,12 @@ type Config struct {
 	// UpdateCheck turns the daily check for a new tokmon release on or off
 	// (nil = on).
 	UpdateCheck *bool `json:"update_check,omitempty"`
+	// CodexUsageAPI reads exact Codex limits per account from the ChatGPT
+	// usage endpoint instead of the latest value found in the logs.
+	CodexUsageAPI bool `json:"codex_usage_api,omitempty"`
+	// Accounts adds Claude Code / Codex accounts kept in other config
+	// directories (aswap profiles are found without this).
+	Accounts []accounts.ConfigEntry `json:"accounts,omitempty"`
 }
 
 // ClaudeEstimate turns the active block into a LimitStatus.
@@ -146,18 +153,18 @@ type OAuthResult struct {
 	RetryAfter time.Duration
 }
 
-// The access token is kept in memory (never on disk) so the keychain is read
-// once, not every minute. It is dropped when it expires or the endpoint
-// rejects it.
+// Access tokens are kept in memory (never on disk), one per account, so the
+// keychain is read once, not every minute. A token is dropped when it
+// expires or the endpoint rejects it.
 var (
 	tokMu    sync.Mutex
-	tokCache claudeCreds
+	tokCache = map[string]claudeCreds{}
 )
 
-func cachedCreds() (claudeCreds, bool) {
+func cachedCreds(id string) (claudeCreds, bool) {
 	tokMu.Lock()
 	defer tokMu.Unlock()
-	c := tokCache
+	c := tokCache[id]
 	if c.OAuth.AccessToken == "" {
 		return c, false
 	}
@@ -167,9 +174,13 @@ func cachedCreds() (claudeCreds, bool) {
 	return c, true
 }
 
-func setCreds(c claudeCreds) {
+func setCreds(id string, c claudeCreds) {
 	tokMu.Lock()
-	tokCache = c
+	if c.OAuth.AccessToken == "" {
+		delete(tokCache, id)
+	} else {
+		tokCache[id] = c
+	}
 	tokMu.Unlock()
 }
 
@@ -212,8 +223,21 @@ var (
 	dumpAttr = regexp.MustCompile(`^\s*"(svce|acct)"<blob>=(?:"(.*)"|0x[0-9A-Fa-f]+\s+"(.*)")\s*$`)
 )
 
-// keychainItems lists Claude Code credential items by their attributes only
-// (`security dump-keychain` without -d never prints secrets).
+// KeychainServices lists the services of Claude Code credential items by
+// their attributes only (`security dump-keychain` without -d never prints
+// secrets). Diagnostics use it to point out items no known account owns.
+func KeychainServices(ctx context.Context) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, c := range keychainItems(ctx) {
+		if !seen[c.service] {
+			seen[c.service] = true
+			out = append(out, c.service)
+		}
+	}
+	return out
+}
+
 func keychainItems(ctx context.Context) []credSource {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -256,8 +280,16 @@ func parseDump(out string) []credSource {
 	return res
 }
 
+// keychainMu serialises Keychain reads, so two refreshes never put two
+// macOS access prompts on screen at once.
+var keychainMu sync.Mutex
+
 func readSource(ctx context.Context, src credSource) (claudeCreds, error) {
 	var raw []byte
+	if src.file == "" {
+		keychainMu.Lock()
+		defer keychainMu.Unlock()
+	}
 	if src.file != "" {
 		b, err := os.ReadFile(src.file)
 		if err != nil {
@@ -304,10 +336,12 @@ func (c claudeCreds) valid(now time.Time) bool {
 	return e.IsZero() || now.Before(e)
 }
 
-// readKeychain finds Claude Code's current credentials. Claude Code may
-// leave an old item behind (another account, or a suffixed service name),
-// so every candidate is read and the valid one that expires last wins.
-func readKeychain(ctx context.Context, r *OAuthResult) (claudeCreds, *OAuthResult) {
+// readKeychain finds the credentials of one account. Only that account's
+// own places are read: its keychain item (see accounts.ClaudeKeychainService)
+// and its .credentials.json. Other "Claude Code-credentials-…" items belong
+// to other accounts, so they are never used as a fallback: that would show
+// one account's limits under another's name.
+func readKeychain(ctx context.Context, home string, acct accounts.Account, r *OAuthResult) (claudeCreds, *OAuthResult) {
 	fail := func(name, detail string) (claudeCreds, *OAuthResult) {
 		x := r.fail(name, detail)
 		return claudeCreds{}, &x
@@ -315,30 +349,21 @@ func readKeychain(ctx context.Context, r *OAuthResult) (claudeCreds, *OAuthResul
 	kctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 
-	home, _ := os.UserHomeDir()
-	var files []credSource
-	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
-		files = append(files, credSource{file: filepath.Join(d, ".credentials.json")})
-	}
-	files = append(files, credSource{file: filepath.Join(home, ".claude", ".credentials.json")})
-
-	// The default lookup first; only search further when it is not usable.
+	service := accounts.ClaudeKeychainService(acct)
 	// Claude Code writes the item under the login user's account; a bare
-	// service lookup can return a stale item from another account instead.
+	// service lookup can return a stale item from another user instead.
 	var cands []credSource
 	if u := os.Getenv("USER"); u != "" {
-		cands = append(cands, credSource{service: keychainItem, account: u})
+		cands = append(cands, credSource{service: service, account: u})
 	}
-	cands = append(cands, credSource{service: keychainItem})
+	cands = append(cands,
+		credSource{service: service},
+		credSource{file: filepath.Join(acct.Path(home), ".credentials.json")})
+
 	var best claudeCreds
 	var bestSrc credSource
 	var notes []string
-	tried := map[string]bool{}
-	try := func(src credSource) {
-		if tried[src.String()] {
-			return
-		}
-		tried[src.String()] = true
+	for _, src := range cands {
 		c, err := readSource(kctx, src)
 		switch {
 		case err != nil:
@@ -350,26 +375,21 @@ func readKeychain(ctx context.Context, r *OAuthResult) (claudeCreds, *OAuthResul
 		case best.OAuth.AccessToken == "" || (!best.expiry().IsZero() && (c.expiry().IsZero() || c.expiry().After(best.expiry()))):
 			best, bestSrc = c, src
 		}
-	}
-	for _, src := range cands {
-		try(src)
-	}
-	if best.OAuth.AccessToken == "" {
-		for _, src := range append(keychainItems(kctx), files...) {
-			try(src)
+		if best.OAuth.AccessToken != "" {
+			break // the first usable place wins; later ones are fallbacks
 		}
 	}
 	if best.OAuth.AccessToken == "" {
 		if len(notes) == 0 {
-			notes = append(notes, "no Claude Code credentials in the keychain or ~/.claude/.credentials.json")
+			notes = append(notes, "no credentials in keychain item "+strconv.Quote(service)+" or "+cands[len(cands)-1].file)
 		}
-		return fail("credentials", "no valid token found — "+strings.Join(notes, "; ")+
-			" · if Claude Code works, run /login in it once so it writes fresh credentials")
+		hint := " · if Claude Code works, run /login in it once so it writes fresh credentials"
+		if !acct.Default() {
+			hint = " · run Claude Code with CLAUDE_CONFIG_DIR=" + acct.Dir + " (or `aswap run --profile <name>`) once; it refreshes the token, tokmon never does"
+		}
+		return fail("credentials", "no valid token found — "+strings.Join(notes, "; ")+hint)
 	}
 	r.step("keychain", true, "using "+bestSrc.String())
-	if len(notes) > 0 {
-		r.step("other items", true, "skipped: "+strings.Join(notes, "; "))
-	}
 	detail := fmt.Sprintf("access token present (%d chars)", len(best.OAuth.AccessToken))
 	if best.OAuth.SubscriptionType != "" {
 		detail += ", plan " + best.OAuth.SubscriptionType
@@ -381,27 +401,40 @@ func readKeychain(ctx context.Context, r *OAuthResult) (claudeCreds, *OAuthResul
 	return best, nil
 }
 
-// ClaudeOAuth fetches exact utilisation windows step by step. macOS may ask
-// once to allow `security` to read the Claude Code item ("Always Allow").
+// ClaudeOAuth fetches exact utilisation windows of the default account.
 func ClaudeOAuth(ctx context.Context) OAuthResult {
-	r := OAuthResult{At: time.Now()}
+	home, _ := os.UserHomeDir()
+	return ClaudeOAuthFor(ctx, home, accounts.Account{Provider: accounts.Claude, Name: accounts.Main})
+}
 
-	c, ok := cachedCreds()
+// claudeUsageURL is the usage endpoint (a variable so tests can point it at
+// a local server).
+var claudeUsageURL = oauthUsageURL
+
+// ClaudeOAuthFor fetches exact utilisation windows of one account, step by
+// step. macOS may ask once per account to allow `security` to read its
+// Claude Code item ("Always Allow"). The token is used as found; tokmon
+// never refreshes it.
+func ClaudeOAuthFor(ctx context.Context, home string, acct accounts.Account) OAuthResult {
+	r := OAuthResult{At: time.Now()}
+	id := acct.ID()
+
+	c, ok := cachedCreds(id)
 	if ok {
 		r.step("keychain", true, "token cached in memory from an earlier read")
 	} else {
 		var fail *OAuthResult
-		c, fail = readKeychain(ctx, &r)
+		c, fail = readKeychain(ctx, home, acct, &r)
 		if fail != nil {
 			fail.NeedsUser = true
 			return *fail
 		}
-		setCreds(c)
+		setCreds(id, c)
 	}
 
 	hctx, hcancel := context.WithTimeout(ctx, 15*time.Second)
 	defer hcancel()
-	req, _ := http.NewRequestWithContext(hctx, http.MethodGet, oauthUsageURL, nil)
+	req, _ := http.NewRequestWithContext(hctx, http.MethodGet, claudeUsageURL, nil)
 	req.Header.Set("Authorization", "Bearer "+c.OAuth.AccessToken)
 	req.Header.Set("anthropic-beta", oauthBeta)
 	req.Header.Set("Content-Type", "application/json")
@@ -433,12 +466,12 @@ func ClaudeOAuth(ctx context.Context) OAuthResult {
 			msg += ")"
 		}
 		if resp.StatusCode == 401 {
-			setCreds(claudeCreds{}) // re-read the keychain next time
-			msg += " (token rejected — send a prompt in Claude Code to refresh it, then retry)"
+			setCreds(id, claudeCreds{}) // re-read the keychain next time
+			msg += " (token rejected — send a prompt in Claude Code on this account to refresh it, then retry)"
 		}
 		return r.fail("usage endpoint", msg)
 	}
-	r.step("usage endpoint", true, "HTTP 200 from "+oauthUsageURL)
+	r.step("usage endpoint", true, "HTTP 200 from "+claudeUsageURL)
 
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(body, &raw); err != nil {
@@ -454,8 +487,10 @@ func ClaudeOAuth(ctx context.Context) OAuthResult {
 		return r.fail("response", "no {utilization, resets_at} windows found; top-level keys: "+strings.Join(keys, ", "))
 	}
 	var ws []string
-	for _, l := range r.Limits {
-		ws = append(ws, fmt.Sprintf("%s %.0f%%", l.Window, l.UsedPct))
+	for i := range r.Limits {
+		r.Limits[i].Account = acct.Name
+		r.Limits[i].Plan = c.OAuth.SubscriptionType
+		ws = append(ws, fmt.Sprintf("%s %.0f%%", r.Limits[i].Window, r.Limits[i].UsedPct))
 	}
 	r.step("response", true, strings.Join(ws, ", "))
 	return r

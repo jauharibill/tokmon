@@ -18,6 +18,9 @@ func TestSpinnerWhileLoading(t *testing.T) {
 	a := app.New(app.Options{NoCache: true})
 	var m tea.Model = newModel(a)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	if r := ranges[m.(Model).rangeIdx].name; r != "30d" {
+		t.Fatalf("dashboard starts at range %q, want 30d", r)
+	}
 
 	v := m.View()
 	frame0 := m.(Model).spin.View()

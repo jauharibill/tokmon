@@ -27,6 +27,15 @@ type Source interface {
 	Parse(path string) (Result, error)
 }
 
+// Watchable is implemented by sources whose activity can be spotted by
+// watching the filesystem instead of re-scanning on a timer.
+type Watchable interface {
+	// WatchDirs returns directories whose changes indicate new log units or
+	// new lines in existing ones. Directories that do not exist yet are
+	// allowed (the tool may not be installed or may have run nowhere yet).
+	WatchDirs() []string
+}
+
 // All returns every built-in source rooted at home.
 func All(home string) []Source {
 	return []Source{

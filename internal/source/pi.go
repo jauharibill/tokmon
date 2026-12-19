@@ -53,6 +53,8 @@ func (p *PiLike) Units() ([]string, error) {
 
 func (p *PiLike) Fingerprint(path string) (string, error) { return statFingerprint(path) }
 
+func (p *PiLike) WatchDirs() []string { return []string{p.root} }
+
 // usage is the provider-neutral block pi/omp write per assistant message:
 // totalTokens = input + output + cacheRead + cacheWrite. Reasoning tokens, if
 // any, are already inside output. cost is the tool's own figure in USD.

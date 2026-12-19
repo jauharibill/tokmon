@@ -19,9 +19,18 @@ import (
 	"github.com/jauharibill/tokmon/internal/format"
 	"github.com/jauharibill/tokmon/internal/model"
 	"github.com/jauharibill/tokmon/internal/update"
+	"github.com/jauharibill/tokmon/internal/watch"
 )
 
+// refreshEvery is the fallback poll; the log watcher drives sub-second
+// refreshes while tools are writing, this catches everything else (a source
+// installed while tokmon runs, missed events).
 const refreshEvery = 5 * time.Second
+
+// activityQuiet is how long a burst of log writes must go silent before the
+// watcher reports it, so streaming sessions refresh about twice a second
+// instead of once per line.
+const activityQuiet = 400 * time.Millisecond
 
 type tab int
 
@@ -39,6 +48,16 @@ var ranges = []struct {
 	days int // 0 = special
 }{{"today", 1}, {"7d", 7}, {"30d", 30}, {"90d", 90}, {"all", 0}}
 
+// defaultRangeIdx is the index of agg.DefaultRange in ranges.
+func defaultRangeIdx() int {
+	for i, r := range ranges {
+		if r.name == agg.DefaultRange {
+			return i
+		}
+	}
+	return 1
+}
+
 var sortNames = []string{"time", "cost", "tokens"}
 
 type refreshedMsg struct {
@@ -46,6 +65,19 @@ type refreshedMsg struct {
 	oauthErr error
 }
 type tickMsg time.Time
+
+// activityMsg reports a burst of log writes seen by the file watcher.
+type activityMsg struct{}
+
+// activityCmd waits for the next signal from the watcher.
+func activityCmd(ch <-chan struct{}) tea.Cmd {
+	return func() tea.Msg {
+		if _, ok := <-ch; !ok {
+			return nil
+		}
+		return activityMsg{}
+	}
+}
 
 // Model is the bubbletea model.
 type Model struct {
@@ -85,11 +117,19 @@ type Model struct {
 
 	spin     spinner.Model // animated while busy() (log scan, refresh, OAuth fetch, diagnostics)
 	spinning bool          // a spinner tick is in flight
+
+	watcher  *watch.Watcher // reports log writes as they happen (nil without watchable dirs)
+	activity chan struct{}  // coalesced watcher signals, size 1
+	pending  bool           // activity arrived while a refresh was running
 }
 
 // Run starts the dashboard.
 func Run(a *app.App) error {
-	fm, err := tea.NewProgram(newModel(a), tea.WithAltScreen()).Run()
+	m := newModel(a)
+	if m.watcher != nil {
+		defer m.watcher.Stop()
+	}
+	fm, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
 	if err != nil {
 		return err
 	}
@@ -113,14 +153,37 @@ func newModel(a *app.App) Model {
 	ni.CharLimit = 10
 	ni.Width = 10
 	m := Model{
-		a: a, filter: ti, table: t, rangeIdx: 1, loading: true, firstLoad: true,
+		a: a, filter: ti, table: t, rangeIdx: defaultRangeIdx(), loading: true, firstLoad: true,
 		evs: a.Store.Events(), providers: []string{""}, numInput: ni,
 		spin: spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(warnStyle)), spinning: true,
+		activity: make(chan struct{}, 1),
 	}
 	m.upd.plan = update.Detect()
 	m.upd.st = update.Load()
 	m.syncProviders()
+	// Watch the log directories so charts move while agents are writing,
+	// not only on the fallback tick.
+	if dirs := a.WatchDirs(); len(dirs) > 0 {
+		if w, err := watch.Start(dirs, activityQuiet, func() {
+			select {
+			case m.activity <- struct{}{}:
+			default:
+			}
+		}); err == nil {
+			m.watcher = w
+		}
+	}
 	return m
+}
+
+// startRefresh starts a refresh unless one is running; a setting changed
+// during a refresh is picked up by the next tick.
+func (m *Model) startRefresh() tea.Cmd {
+	if m.loading {
+		return nil
+	}
+	m.loading = true
+	return refreshCmd(m.a)
 }
 
 func refreshCmd(a *app.App) tea.Cmd {
@@ -137,6 +200,9 @@ func tick() tea.Cmd {
 
 func (m Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{refreshCmd(m.a), tick(), updateTick(), m.spin.Tick}
+	if m.watcher != nil {
+		cmds = append(cmds, activityCmd(m.activity))
+	}
 	if m.a.UpdateCheckEnabled() {
 		cmds = append(cmds, checkUpdateCmd(false, false))
 	}
@@ -213,11 +279,26 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.layoutTable()
 		return m, nil
 	case tickMsg:
+		if m.watcher != nil {
+			// Roots created since startup (a tool installed mid-session) join
+			// the watch here; it does nothing for known ones.
+			m.watcher.Watch(m.a.WatchDirs())
+		}
 		if m.loading {
 			return m, tick()
 		}
 		m.loading = true
 		return m, tea.Batch(refreshCmd(m.a), tick())
+	case activityMsg:
+		// The watcher coalesced a burst of log writes: refresh now instead of
+		// waiting for the fallback tick. One refresh runs at a time; anything
+		// that arrives during one queues a follow-up.
+		if m.loading {
+			m.pending = true
+			return m, nil
+		}
+		m.loading = true
+		return m, tea.Batch(refreshCmd(m.a), activityCmd(m.activity))
 	case pricesUpdatedMsg:
 		if msg.err != nil {
 			m.setToast("price update failed: "+msg.err.Error(), true)
@@ -244,6 +325,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.updated = time.Now()
 		m.syncProviders()
 		m.rebuildCalls()
+		if m.pending && m.watcher != nil {
+			m.pending = false
+			m.loading = true
+			return m, tea.Batch(refreshCmd(m.a), activityCmd(m.activity))
+		}
 		return m, nil
 	case tea.KeyMsg:
 		if m.overlay != overlayNone {
@@ -529,10 +615,18 @@ func (m Model) viewLimits(now time.Time) string {
 		return dim.Render("  no limit data")
 	}
 	gw := max(10, min(40, m.w-70))
+	nameW := 22
+	for _, l := range m.limits {
+		nameW = max(nameW, lipgloss.Width(l.Who()+" "+l.Window)+1)
+	}
 	var b strings.Builder
 	for _, l := range m.limits {
 		l = l.AsOf(now)
-		name := padRight(providerStyle(l.Provider).Render(l.Provider)+" "+l.Window, 22)
+		who := providerStyle(l.Provider).Render(l.Provider)
+		if l.Account != "" {
+			who += " " + accountStyle.Render("("+l.Account+")")
+		}
+		name := padRight(who+" "+l.Window, nameW)
 		src := dim.Render("[" + l.Source + "]")
 		if l.Source == "exact" {
 			src = okStyle.Render("[exact]")
@@ -542,7 +636,7 @@ func (m Model) viewLimits(now time.Time) string {
 			reset = ""
 		}
 		extra := ""
-		if l.Provider == "codex" && !l.Updated.IsZero() && l.HasPct {
+		if l.ShowAge(now) {
 			extra = dim.Render(" · last seen " + format.Ago(l.Updated, now))
 		}
 		if l.Plan != "" {
@@ -565,26 +659,66 @@ func (m Model) viewLimits(now time.Time) string {
 		}
 		b.WriteString("\n")
 	}
-	if m.a.OAuthEnabled() && m.a.SourceEnabled("claude-code") {
-		fetched, next := m.a.OAuthShared()
+	if m.a.CodexAPIEnabled() && m.a.SourceEnabled("codex") {
+		fetched, next, n := m.a.UsageState("codex")
 		switch {
-		case m.a.OAuthFetching():
+		case m.a.Fetching("codex"):
+			b.WriteString("  " + m.spinView() + warnStyle.Render("Codex: fetching exact limits…") + "\n")
+		case m.oauthErr != nil && strings.Contains(m.oauthErr.Error(), "Codex "):
+			b.WriteString("  " + badStyle.Render(format.Trunc("✗ "+errPart(m.oauthErr, "Codex "), max(20, m.w-40))) +
+				dim.Render("  → m → Diagnostics") + "\n")
+		case !fetched.IsZero():
+			b.WriteString("  " + okStyle.Render("✓ Codex usage API") + dim.Render(fmt.Sprintf(" exact limits · %d account(s) · fetched %s · next %s",
+				n, fetched.Local().Format("15:04:05"), next.Local().Format("15:04"))) + "\n")
+		}
+	}
+	if m.a.OAuthEnabled() && m.a.SourceEnabled("claude-code") {
+		fetched, next, n := m.a.UsageState("claude-code")
+		accts := ""
+		if n > 1 {
+			accts = fmt.Sprintf(" · %d accounts", n)
+		}
+		claudeErr := errPart(m.oauthErr, "Claude ")
+		switch {
+		case m.a.Fetching("claude-code"):
 			b.WriteString("  " + m.spinView() + warnStyle.Render("Claude OAuth: fetching exact limits…") + dim.Render(" (macOS may ask to allow keychain access)") + "\n")
-		case m.oauthErr != nil:
+		case claudeErr != "":
 			fallback := "showing estimate"
 			if !fetched.IsZero() {
 				fallback = "showing last exact values"
 			}
-			b.WriteString("  " + badStyle.Render(format.Trunc("✗ Claude OAuth: "+m.oauthErr.Error(), max(20, m.w-40))) +
+			b.WriteString("  " + badStyle.Render(format.Trunc("✗ Claude OAuth: "+strings.TrimPrefix(claudeErr, "Claude "), max(20, m.w-40))) +
 				dim.Render("  → "+fallback+" · m → Diagnostics") + "\n")
 		case fetched.IsZero():
 			b.WriteString("  " + m.spinView() + warnStyle.Render("Claude OAuth: checking… (macOS may ask to allow keychain access)") + "\n")
 		default:
-			b.WriteString("  " + okStyle.Render("✓ Claude OAuth") + dim.Render(" exact limits · fetched "+fetched.Local().Format("15:04:05")+
-				" · next "+next.Local().Format("15:04")+" (one call per "+m.a.OAuthInterval().String()+" across all tokmon processes)") + "\n")
+			b.WriteString("  " + okStyle.Render("✓ Claude OAuth") + dim.Render(" exact limits"+accts+" · fetched "+fetched.Local().Format("15:04:05")+
+				" · next "+next.Local().Format("15:04")+" (one call per "+m.a.OAuthInterval().String()+" per account, shared by all tokmon processes)") + "\n")
 		}
 	}
 	return b.String()
+}
+
+// errPart picks the parts of a Limits error about one provider ("Claude ",
+// "Codex "), or "".
+func errPart(err error, prefix string) string {
+	if err == nil {
+		return ""
+	}
+	var keep []string
+	in := false
+	for _, p := range strings.Split(err.Error(), " · ") {
+		switch {
+		case strings.HasPrefix(p, "Claude ") || strings.HasPrefix(p, "Codex "):
+			in = strings.HasPrefix(p, prefix)
+			if in {
+				keep = append(keep, p)
+			}
+		case in: // "next try …" belongs to the part before
+			keep[len(keep)-1] += " · " + p
+		}
+	}
+	return strings.Join(keep, " · ")
 }
 
 func (m Model) chartOrder() []string {

@@ -6,8 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/jauharibill/tokmon/internal/accounts"
+	"github.com/jauharibill/tokmon/internal/limits"
 	"github.com/jauharibill/tokmon/internal/store"
 )
 
@@ -105,40 +108,98 @@ func (a *App) diagnose(ctx context.Context, forceOAuth bool) []Check {
 		add("data", "config", "off", ConfigPath()+" (not created yet; defaults in use)")
 	}
 
-	if !a.SourceEnabled("claude-code") {
-		add("claude oauth", "exact limits", "off", "Claude Code source is switched off")
-		return cs
-	}
-	if !a.OAuthEnabled() && !forceOAuth {
-		add("claude oauth", "exact limits", "off", "disabled — enable in the menu (m) or run with --claude-oauth")
-		return cs
-	}
-	now := time.Now()
-	sh := loadShared()
-	if !sh.FetchedAt.IsZero() {
-		add("claude oauth", "last fetch", "ok", fmt.Sprintf("%s (shared by all tokmon processes; one call per %s)",
-			sh.FetchedAt.Local().Format("02 Jan 15:04:05"), a.oauthInterval()))
-	}
-	if now.Before(sh.NextTry) {
-		add("claude oauth", "usage endpoint", "warn", fmt.Sprintf("not called: backing off after %d failure(s) until %s — last error: %s",
-			sh.Fails, sh.NextTry.Local().Format("15:04:05"), sh.LastError))
-		return cs
-	}
-	r := fetchOAuth(ctx)
-	_, _ = a.recordOAuth(r, now)
-	for _, s := range r.Steps {
-		st := "ok"
-		if !s.OK {
-			st = "fail"
+	for _, acct := range a.Accounts() {
+		if acct.Provider == accounts.Codex && !a.SourceEnabled("codex") {
+			continue
 		}
-		add("claude oauth", s.Name, st, s.Detail)
+		where := "default " + accounts.DefaultDir(a.home, acct.Provider)
+		if !acct.Default() {
+			where = acct.Dir + " (from " + acct.From + ")"
+		}
+		detail := where
+		if acct.Provider == accounts.Claude {
+			if e := accounts.ClaudeEmail(a.home, acct); e != "" {
+				detail += ", signed in as " + e
+			}
+		}
+		add("accounts", acct.ID(), "ok", detail)
 	}
-	if a.OAuthEnabled() {
-		a.mu.Lock()
-		a.oauth = r // reuse this fetch for the dashboard
-		a.mu.Unlock()
+
+	if a.SourceEnabled("claude-code") {
+		switch {
+		case !a.OAuthEnabled() && !forceOAuth:
+			add("claude oauth", "exact limits", "off", "disabled — enable in the menu (m) or run with --claude-oauth")
+		default:
+			cs = append(cs, a.diagnoseAccounts(ctx, accounts.Claude, "claude oauth", a.OAuthEnabled())...)
+			cs = append(cs, a.strayKeychainItems(ctx)...)
+		}
+	}
+	if a.SourceEnabled("codex") {
+		if !a.CodexAPIEnabled() {
+			add("codex usage", "exact limits", "off", "disabled — limits come from the newest Codex log; enable per-account limits in the menu (m → Codex limits)")
+		} else {
+			cs = append(cs, a.diagnoseAccounts(ctx, accounts.Codex, "codex usage", a.CodexAPIEnabled())...)
+		}
 	}
 	return cs
+}
+
+// diagnoseAccounts runs the usage fetch of every account of one provider
+// (unless it is backing off) and reports each step. When the endpoint is
+// on, the dashboard reuses the result.
+func (a *App) diagnoseAccounts(ctx context.Context, provider, group string, keep bool) []Check {
+	var cs []Check
+	add := func(g, n, st, d string) { cs = append(cs, Check{g, n, st, d}) }
+	now := time.Now()
+	for _, acct := range accounts.Of(a.Accounts(), provider) {
+		g := group + " · " + acct.Name
+		sh := loadShared(acct)
+		if !sh.FetchedAt.IsZero() {
+			add(g, "last fetch", "ok", fmt.Sprintf("%s (shared by all tokmon processes; one call per %s per account)",
+				sh.FetchedAt.Local().Format("02 Jan 15:04:05"), a.oauthInterval()))
+		}
+		if now.Before(sh.NextTry) {
+			add(g, "usage endpoint", "warn", fmt.Sprintf("not called: backing off after %d failure(s) until %s — last error: %s",
+				sh.Fails, sh.NextTry.Local().Format("15:04:05"), sh.LastError))
+			continue
+		}
+		r := fetchFor(ctx, a.home, acct)
+		_, _ = a.record(acct, r, now)
+		for _, s := range r.Steps {
+			st := "ok"
+			if !s.OK {
+				st = "fail"
+			}
+			add(g, s.Name, st, s.Detail)
+		}
+		if keep {
+			a.mu.Lock()
+			a.st(acct.ID()).last = r // reuse this fetch for the dashboard
+			a.mu.Unlock()
+		}
+	}
+	return cs
+}
+
+// strayKeychainItems lists Claude Code credential items that belong to no
+// known account (attributes only). They are never read: an item of an
+// unknown config directory is some other account, or a leftover.
+func (a *App) strayKeychainItems(ctx context.Context) []Check {
+	known := map[string]bool{}
+	for _, acct := range accounts.Of(a.Accounts(), accounts.Claude) {
+		known[accounts.ClaudeKeychainService(acct)] = true
+	}
+	var other []string
+	for _, s := range limits.KeychainServices(ctx) {
+		if !known[s] && strings.HasPrefix(s, "Claude Code-credentials") {
+			other = append(other, s)
+		}
+	}
+	if len(other) == 0 {
+		return nil
+	}
+	return []Check{{"claude oauth", "other items", "off", "not used (no known account): " + strings.Join(other, ", ") +
+		" · add the config dir under \"accounts\" in " + ConfigPath() + " to show it"}}
 }
 
 // Mark renders a check state as a symbol.

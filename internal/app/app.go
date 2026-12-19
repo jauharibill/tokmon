@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jauharibill/tokmon/internal/accounts"
 	"github.com/jauharibill/tokmon/internal/limits"
 	"github.com/jauharibill/tokmon/internal/model"
 	"github.com/jauharibill/tokmon/internal/pricing"
@@ -77,8 +78,18 @@ type App struct {
 	Cfg    limits.Config
 	Opts   Options
 
-	mu       sync.Mutex
-	oauth    limits.OAuthResult
+	home string
+	// accts is found once per process (Accounts); state is per account ID.
+	acctOnce sync.Once
+	accts    []accounts.Account
+
+	mu    sync.Mutex
+	state map[string]*acctState
+}
+
+// acctState is this process's view of one account's usage endpoint.
+type acctState struct {
+	last     limits.OAuthResult
 	fetching bool
 }
 
@@ -99,6 +110,7 @@ func New(opts Options) *App {
 		Store:  store.New(source.All(home), prices, cache),
 		Prices: prices,
 		Opts:   opts,
+		home:   home,
 	}
 	if b, err := os.ReadFile(ConfigPath()); err == nil {
 		_ = json.Unmarshal(b, &a.Cfg)
@@ -154,13 +166,39 @@ func (a *App) SaveConfig() error {
 	return os.WriteFile(ConfigPath(), append(b, '\n'), 0o644)
 }
 
+// Accounts lists the Claude Code and Codex accounts whose limits are shown
+// (see package accounts). It is worked out once per process.
+func (a *App) Accounts() []accounts.Account {
+	a.acctOnce.Do(func() {
+		home := a.home
+		if home == "" {
+			home, _ = os.UserHomeDir()
+			a.home = home
+		}
+		a.accts = accounts.Discover(home, a.Cfg.Accounts)
+	})
+	return a.accts
+}
+
+func (a *App) st(id string) *acctState {
+	if a.state == nil {
+		a.state = map[string]*acctState{}
+	}
+	s := a.state[id]
+	if s == nil {
+		s = &acctState{}
+		a.state[id] = s
+	}
+	return s
+}
+
 // SetClaudeOAuth switches exact Claude limits on/off, persists the choice,
 // and forces a fresh fetch on the next Limits call.
 func (a *App) SetClaudeOAuth(on bool) error {
 	a.mu.Lock()
 	a.Opts.ClaudeOAuth = on
-	a.oauth = limits.OAuthResult{}
 	a.mu.Unlock()
+	a.retry(accounts.Claude)
 	a.Cfg.ClaudeOAuth = on
 	return a.SaveConfig()
 }
@@ -172,23 +210,41 @@ func (a *App) OAuthEnabled() bool {
 	return a.Opts.ClaudeOAuth
 }
 
-// claudeExact returns exact Claude limits, calling the usage endpoint only
+// SetCodexAPI switches exact per-account Codex limits on/off and persists
+// the choice.
+func (a *App) SetCodexAPI(on bool) error {
+	a.mu.Lock()
+	a.Cfg.CodexUsageAPI = on
+	a.mu.Unlock()
+	a.retry(accounts.Codex)
+	return a.SaveConfig()
+}
+
+// CodexAPIEnabled reports whether exact Codex limits are requested.
+func (a *App) CodexAPIEnabled() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.Cfg.CodexUsageAPI
+}
+
+// exact returns one account's exact limits, calling its usage endpoint only
 // when the shared result is older than the interval and no backoff is in
 // force. After a failure the last good values are returned (with err), so a
 // 429 does not drop the dashboard back to the estimate.
-func (a *App) claudeExact(ctx context.Context, now time.Time) ([]model.LimitStatus, error) {
+func (a *App) exact(ctx context.Context, now time.Time, acct accounts.Account) ([]model.LimitStatus, error) {
+	id := acct.ID()
 	a.mu.Lock()
-	if a.oauth.NeedsUser { // keychain/credentials problem: wait for the user
-		err := a.oauth.Err
+	st := a.st(id)
+	if st.last.NeedsUser { // keychain/credentials problem: wait for the user
+		err := st.last.Err
 		a.mu.Unlock()
-		return nil, err
+		return loadShared(acct).Limits, err
 	}
-	if a.fetching {
+	if st.fetching {
 		a.mu.Unlock()
-		sh := loadShared()
-		return sh.Limits, nil
+		return loadShared(acct).Limits, nil
 	}
-	sh := loadShared()
+	sh := loadShared(acct)
 	fresh := !sh.FetchedAt.IsZero() && now.Sub(sh.FetchedAt) < a.oauthInterval()
 	waiting := now.Before(sh.NextTry)
 	if fresh || waiting {
@@ -202,24 +258,24 @@ func (a *App) claudeExact(ctx context.Context, now time.Time) ([]model.LimitStat
 		}
 		return sh.Limits, err
 	}
-	a.fetching = true
+	st.fetching = true
 	a.mu.Unlock()
 
-	r := fetchOAuth(ctx) // may wait on a keychain prompt; not under the lock
+	r := fetchFor(ctx, a.home, acct) // may wait on a keychain prompt; not under the lock
 
 	a.mu.Lock()
-	a.fetching = false
-	a.oauth = r
+	st.fetching = false
+	st.last = r
 	a.mu.Unlock()
-	return a.recordOAuth(r, now)
+	return a.record(acct, r, now)
 }
 
-// recordOAuth stores a fetch result in the shared cache and returns the
-// limits to show.
-func (a *App) recordOAuth(r limits.OAuthResult, now time.Time) ([]model.LimitStatus, error) {
-	sh := loadShared()
+// record stores a fetch result in the account's shared cache and returns
+// the limits to show.
+func (a *App) record(acct accounts.Account, r limits.OAuthResult, now time.Time) ([]model.LimitStatus, error) {
+	sh := loadShared(acct)
 	if r.Err == nil {
-		saveShared(sharedUsage{FetchedAt: now, Limits: r.Limits})
+		saveShared(acct, sharedUsage{FetchedAt: now, Limits: r.Limits})
 		return r.Limits, nil
 	}
 	if r.NeedsUser {
@@ -229,7 +285,7 @@ func (a *App) recordOAuth(r limits.OAuthResult, now time.Time) ([]model.LimitSta
 	wait := backoff(sh.Fails, r.RetryAfter)
 	sh.NextTry = now.Add(wait)
 	sh.LastError = r.Err.Error()
-	saveShared(sh)
+	saveShared(acct, sh)
 	err := fmt.Errorf("%w · next try %s", r.Err, sh.NextTry.Local().Format("15:04"))
 	if !sh.FetchedAt.IsZero() {
 		err = fmt.Errorf("%w · showing values from %s", err, sh.FetchedAt.Local().Format("15:04"))
@@ -237,44 +293,113 @@ func (a *App) recordOAuth(r limits.OAuthResult, now time.Time) ([]model.LimitSta
 	return sh.Limits, err
 }
 
-// OAuthShared reports the shared usage state: when exact values were last
-// fetched and when the next call is due.
-func (a *App) OAuthShared() (fetched, next time.Time) {
-	sh := loadShared()
-	next = sh.FetchedAt.Add(a.oauthInterval())
-	if sh.NextTry.After(next) {
-		next = sh.NextTry
+// UsageState sums up a provider's usage endpoint across its accounts: the
+// oldest successful fetch, the soonest next call, and how many accounts
+// there are.
+func (a *App) UsageState(provider string) (fetched, next time.Time, n int) {
+	for _, acct := range accounts.Of(a.Accounts(), provider) {
+		n++
+		sh := loadShared(acct)
+		if sh.FetchedAt.IsZero() {
+			continue
+		}
+		if fetched.IsZero() || sh.FetchedAt.Before(fetched) {
+			fetched = sh.FetchedAt
+		}
+		nx := sh.FetchedAt.Add(a.oauthInterval())
+		if sh.NextTry.After(nx) {
+			nx = sh.NextTry
+		}
+		if next.IsZero() || nx.Before(next) {
+			next = nx
+		}
 	}
-	return sh.FetchedAt, next
+	return fetched, next, n
 }
 
-// OAuthFetching reports whether this process is calling the Claude usage
+// OAuthShared reports when exact Claude values were last fetched and when
+// the next call is due (across accounts).
+func (a *App) OAuthShared() (fetched, next time.Time) {
+	f, n, _ := a.UsageState(accounts.Claude)
+	return f, n
+}
+
+// Fetching reports whether this process is calling a provider's usage
 // endpoint right now (including a wait on a keychain prompt).
-func (a *App) OAuthFetching() bool {
+func (a *App) Fetching(provider string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.fetching
+	for id, s := range a.state {
+		if s.fetching && strings.HasPrefix(id, provider+"/") {
+			return true
+		}
+	}
+	return false
 }
 
-// RetryOAuth forgets the last result so the next Limits call fetches again
-// (also after a keychain failure, which is not retried on its own).
-func (a *App) RetryOAuth() {
+// OAuthFetching reports whether any usage endpoint is being called.
+func (a *App) OAuthFetching() bool {
+	return a.Fetching(accounts.Claude) || a.Fetching(accounts.Codex)
+}
+
+// retry forgets a provider's last results so the next Limits call fetches
+// again (also after a keychain failure, which is not retried on its own).
+func (a *App) retry(provider string) {
 	a.mu.Lock()
-	a.oauth = limits.OAuthResult{}
-	a.mu.Unlock()
+	defer a.mu.Unlock()
+	for id := range a.state {
+		if strings.HasPrefix(id, provider+"/") {
+			delete(a.state, id)
+		}
+	}
 }
 
-// OAuthStatus is the last OAuth fetch (zero value when none ran yet).
+// RetryOAuth forgets the last Claude and Codex results.
+func (a *App) RetryOAuth() {
+	a.retry(accounts.Claude)
+	a.retry(accounts.Codex)
+}
+
+// OAuthStatus is the last Claude fetch of the default account, with
+// NeedsUser set when any account waits for the user.
 func (a *App) OAuthStatus() limits.OAuthResult {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.oauth
+	var r limits.OAuthResult
+	if s := a.state[accounts.Claude+"/"+accounts.Main]; s != nil {
+		r = s.last
+	}
+	for _, s := range a.state {
+		if s.last.NeedsUser {
+			r.NeedsUser = true
+		}
+	}
+	return r
 }
 
 // ReloadPrices re-reads the price table (after `prices update`).
 func (a *App) ReloadPrices() {
 	a.Prices = pricing.Load()
 	a.Store.SetPrices(a.Prices)
+}
+
+// WatchDirs returns the existing directories whose changes indicate new usage
+// for the enabled sources (see source.Watchable). Callers may re-ask on a
+// timer to pick up roots that were created after the first answer.
+func (a *App) WatchDirs() []string {
+	var out []string
+	for _, s := range source.All(a.home) {
+		w, ok := s.(source.Watchable)
+		if !ok || !a.SourceEnabled(s.Name()) {
+			continue
+		}
+		for _, d := range w.WatchDirs() {
+			if st, err := os.Stat(d); err == nil && st.IsDir() && !slices.Contains(out, d) {
+				out = append(out, d)
+			}
+		}
+	}
+	return out
 }
 
 // Refresh re-parses changed logs and saves the cache.
@@ -286,19 +411,10 @@ func (a *App) Refresh() bool {
 	return changed
 }
 
-// Limits merges log-recorded limits (Codex) with Claude exact (OAuth, at
-// most once a minute) or estimated limits. err is the OAuth failure, if any.
+// Limits merges every provider's limit windows: exact per-account values
+// from the usage endpoints when they are on (at most one call per account
+// per interval), else Codex from logs and the Claude estimate. err sums up
+// the accounts whose fetch failed.
 func (a *App) Limits(ctx context.Context, now time.Time) ([]model.LimitStatus, error) {
-	out := append([]model.LimitStatus(nil), a.Store.Limits()...)
-	if !a.SourceEnabled("claude-code") {
-		return out, nil
-	}
-	if a.OAuthEnabled() {
-		exact, err := a.claudeExact(ctx, now)
-		if len(exact) > 0 {
-			return append(out, exact...), err
-		}
-		return append(out, limits.ClaudeEstimate(a.Store.Events(), now, a.Cfg)), err
-	}
-	return append(out, limits.ClaudeEstimate(a.Store.Events(), now, a.Cfg)), nil
+	return a.limits(ctx, now, true)
 }

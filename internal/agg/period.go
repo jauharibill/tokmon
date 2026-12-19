@@ -11,6 +11,10 @@ import (
 // RangeNames are the ranges every view understands, in cycle order.
 var RangeNames = []string{"today", "7d", "30d", "90d", "all"}
 
+// DefaultRange is the range used when none is given: the dashboard on
+// start, `tokmon export` and the MCP tools.
+const DefaultRange = "30d"
+
 // RangeDays is the fixed day count of a range (0 for "all"; 1 for "today").
 func RangeDays(name string) (int, bool) {
 	switch name {
@@ -118,7 +122,9 @@ func (p Period) Peak() int {
 func NormalizeRange(s string) (string, error) {
 	s = strings.ToLower(strings.TrimSpace(s))
 	switch s {
-	case "", "7", "7d", "week", "7days":
+	case "":
+		return DefaultRange, nil
+	case "7", "7d", "week", "7days":
 		return "7d", nil
 	case "1d", "day", "24h":
 		return "today", nil

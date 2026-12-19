@@ -20,6 +20,7 @@ import (
 	"golang.org/x/image/math/fixed"
 
 	"github.com/jauharibill/tokmon/internal/format"
+	"github.com/jauharibill/tokmon/internal/model"
 )
 
 var (
@@ -380,7 +381,7 @@ func peak(pts []PointOut) int {
 
 func (c canvas) drawLimit(l LimitOut, now time.Time, x, y, w int) {
 	body, bodyB, small := face(false, 16), face(true, 16), face(false, 13)
-	c.text(l.Provider+" "+l.Window, x, y, bodyB, fgCol, 'l')
+	c.text(model.WhoName(l.Provider, l.Account)+" "+l.Window, x, y, bodyB, fgCol, 'l')
 	src := l.Source
 	if l.AsOf != nil && now.Sub(*l.AsOf) > 2*time.Minute {
 		src += ", as of " + l.AsOf.Local().Format("15:04")

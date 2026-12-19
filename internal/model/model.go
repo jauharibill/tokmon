@@ -45,6 +45,10 @@ func (e UsageEvent) InputTokens() int64 {
 // LimitStatus is one usage-limit window of one provider.
 type LimitStatus struct {
 	Provider string
+	// Account names the login the window belongs to ("main", "work"…).
+	// Empty when it cannot be told apart, e.g. limits read from logs that
+	// several accounts write to.
+	Account  string `json:",omitempty"`
 	Window   string // "5h", "weekly", ...
 	UsedPct  float64
 	HasPct   bool // false when only usage (no percentage) is known
@@ -53,6 +57,29 @@ type LimitStatus struct {
 	Plan     string
 	Note     string
 	Updated  time.Time
+}
+
+// Who names whose window this is: the provider, plus the account when
+// known, e.g. "claude-code (work)".
+func (l LimitStatus) Who() string { return WhoName(l.Provider, l.Account) }
+
+// WhoName is Who for a provider and account name.
+func WhoName(provider, account string) string {
+	if account == "" {
+		return provider
+	}
+	return provider + " (" + account + ")"
+}
+
+// ShowAge reports whether the window's age is worth showing: Codex values
+// from logs (they are only as new as the last call), and exact values that
+// are older than a normal refresh, such as an idle account's last fetch.
+func (l LimitStatus) ShowAge(now time.Time) bool {
+	if !l.HasPct || l.Updated.IsZero() {
+		return false
+	}
+	fromLogs := l.Provider == "codex" && (l.Account == "" || l.Account == "last used")
+	return fromLogs || now.Sub(l.Updated) > 15*time.Minute
 }
 
 // AsOf adjusts a recorded window for the current time. Once a window has

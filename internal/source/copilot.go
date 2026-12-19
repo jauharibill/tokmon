@@ -35,6 +35,8 @@ func (c *Copilot) Units() ([]string, error) {
 
 func (c *Copilot) Fingerprint(p string) (string, error) { return statFingerprint(p, p+"-wal") }
 
+func (c *Copilot) WatchDirs() []string { return []string{filepath.Dir(c.db)} }
+
 // OpenAI semantics, like Codex: cache_read is part of input_tokens, and
 // reasoning is part of output_tokens. total_nano_aiu is Copilot's own credit
 // unit, not USD, so prices come from the embedded table.

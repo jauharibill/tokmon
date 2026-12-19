@@ -83,6 +83,7 @@ type ProviderSlot struct {
 
 type LimitOut struct {
 	Provider string     `json:"provider"`
+	Account  string     `json:"account,omitempty"` // "main", "work"… when known
 	Window   string     `json:"window"`
 	UsedPct  *float64   `json:"used_pct"` // null when unknown
 	ResetsAt *time.Time `json:"resets_at,omitempty"`
@@ -165,7 +166,7 @@ func Build(evs []model.UsageEvent, lims []model.LimitStatus, sources []string, n
 			continue
 		}
 		l = l.AsOf(now)
-		lo := LimitOut{Provider: l.Provider, Window: l.Window, Source: l.Source, Plan: l.Plan, Note: l.Note}
+		lo := LimitOut{Provider: l.Provider, Account: l.Account, Window: l.Window, Source: l.Source, Plan: l.Plan, Note: l.Note}
 		if l.HasPct {
 			v := round(l.UsedPct, 1)
 			lo.UsedPct = &v
@@ -263,7 +264,7 @@ func LimitLine(l LimitOut, now time.Time) string {
 	if l.UsedPct != nil {
 		used = fmt.Sprintf("%.0f%% used", *l.UsedPct)
 	}
-	s := fmt.Sprintf("%-11s %-12s %s", l.Provider, l.Window, used)
+	s := fmt.Sprintf("%-18s %-12s %s", model.WhoName(l.Provider, l.Account), l.Window, used)
 	if l.ResetsAt != nil {
 		s += " · resets in " + format.Until(*l.ResetsAt, now)
 	}

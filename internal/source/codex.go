@@ -11,33 +11,42 @@ import (
 	"github.com/jauharibill/tokmon/internal/model"
 )
 
-// Codex reads Codex CLI rollouts: ~/.codex/sessions/YYYY/MM/DD/*.jsonl.
-type Codex struct{ root string }
+// Codex reads Codex CLI rollouts: ~/.codex/sessions/YYYY/MM/DD/*.jsonl and
+// archived ones, which Codex moves to ~/.codex/archived_sessions/.
+type Codex struct{ roots []string }
 
 func NewCodex(home string) *Codex {
-	return &Codex{root: filepath.Join(home, ".codex", "sessions")}
+	base := filepath.Join(home, ".codex")
+	return &Codex{roots: []string{filepath.Join(base, "sessions"), filepath.Join(base, "archived_sessions")}}
 }
 
 func (c *Codex) Name() string { return "codex" }
 
 func (c *Codex) Units() ([]string, error) {
 	var out []string
-	err := filepath.WalkDir(c.root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if p == c.root {
-				return fs.SkipDir
+	for _, root := range c.roots {
+		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				if p == root {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if !d.IsDir() && strings.HasSuffix(p, ".jsonl") {
+				out = append(out, p)
 			}
 			return nil
+		})
+		if err != nil {
+			return out, err
 		}
-		if !d.IsDir() && strings.HasSuffix(p, ".jsonl") {
-			out = append(out, p)
-		}
-		return nil
-	})
-	return out, err
+	}
+	return out, nil
 }
 
 func (c *Codex) Fingerprint(p string) (string, error) { return statFingerprint(p) }
+
+func (c *Codex) WatchDirs() []string { return c.roots }
 
 // OpenAI semantics: cached_input_tokens is a SUBSET of input_tokens, and
 // reasoning_output_tokens is a SUBSET of output_tokens.
@@ -97,6 +106,9 @@ func (c *Codex) Parse(p string) (Result, error) {
 		lastTot  int64 = -1
 		limTime  time.Time
 		limits   []model.LimitStatus
+		// Fallback IDs use the file name, not the path: archiving moves the
+		// rollout to another folder and must not count it twice.
+		name = filepath.Base(p)
 	)
 	err := eachLine(p, func(line []byte) {
 		hit := false
@@ -117,7 +129,10 @@ func (c *Codex) Parse(p string) (Result, error) {
 		if json.Unmarshal(l.Payload, &pl) != nil {
 			return
 		}
-		ts, _ := time.Parse(time.RFC3339Nano, l.Timestamp)
+		ts, tsErr := time.Parse(time.RFC3339Nano, l.Timestamp)
+		if tsErr != nil && l.Type != "session_meta" && l.Type != "turn_context" {
+			return // an event without a valid time would land in year 1
+		}
 		switch {
 		case l.Type == "session_meta":
 			session, cwd = pl.ID, pl.Cwd
@@ -135,7 +150,7 @@ func (c *Codex) Parse(p string) (Result, error) {
 			ev := codexEvent(*pl.Usage, ts, curModel, session, cwd)
 			ev.ID = "cx:" + pl.ResponseID
 			if pl.ResponseID == "" {
-				ev.ID = "cx:" + p + ":" + l.Timestamp
+				ev.ID = "cx:" + name + ":" + l.Timestamp
 			}
 			records = append(records, ev)
 		case l.Type == "event_msg" && pl.Type == "token_count":
@@ -145,7 +160,7 @@ func (c *Codex) Parse(p string) (Result, error) {
 				if pl.Info.Total.Total != lastTot {
 					lastTot = pl.Info.Total.Total
 					ev := codexEvent(*pl.Info.Last, ts, curModel, session, cwd)
-					ev.ID = "cx:" + p + ":" + itoa(int64(len(counts))) + ":" + l.Timestamp
+					ev.ID = "cx:" + name + ":" + itoa(int64(len(counts))) + ":" + l.Timestamp
 					counts = append(counts, ev)
 				}
 			}

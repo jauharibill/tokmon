@@ -50,6 +50,10 @@ func Once(w io.Writer, evs []model.UsageEvent, lims []model.LimitStatus, since t
 	if len(lims) == 0 {
 		fmt.Fprintln(w, "  (none recorded)")
 	}
+	whoW := 12
+	for _, l := range lims {
+		whoW = max(whoW, len(l.Who()))
+	}
 	for _, l := range lims {
 		l = l.AsOf(now)
 		pct := "    -"
@@ -57,12 +61,12 @@ func Once(w io.Writer, evs []model.UsageEvent, lims []model.LimitStatus, since t
 			pct = fmt.Sprintf("%4.0f%%", l.UsedPct)
 		}
 		age := ""
-		if l.Provider == "codex" && !l.Updated.IsZero() && l.HasPct {
+		if l.ShowAge(now) {
 			age = " · seen " + format.Ago(l.Updated, now)
 		}
 		reset := format.Until(l.ResetsAt, now)
-		fmt.Fprintf(w, "  %-12s %-8s %s used · resets in %-7s [%s]%s %s\n",
-			l.Provider, l.Window, pct, reset, l.Source, age, l.Note)
+		fmt.Fprintf(w, "  %-*s %-8s %s used · resets in %-7s [%s]%s %s\n",
+			whoW, l.Who(), l.Window, pct, reset, l.Source, age, l.Note)
 	}
 
 	if un := agg.UnpricedModels(sel); len(un) > 0 {

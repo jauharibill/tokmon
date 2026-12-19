@@ -15,12 +15,16 @@ import (
 	"github.com/jauharibill/tokmon/internal/source"
 )
 
-const cacheVersion = 5 // bump whenever a parser changes what it emits
+const cacheVersion = 6 // bump whenever a parser changes what it emits
 
 type unit struct {
 	Source string
 	FP     string
 	Res    source.Result
+	// Gone marks a unit whose log no longer exists (Claude Code prunes old
+	// transcripts, Codex moves archived sessions). Its events are kept so
+	// long ranges do not silently lose history.
+	Gone bool
 }
 
 type diskState struct {
@@ -28,9 +32,11 @@ type diskState struct {
 	Units   map[string]unit
 }
 
-// Store is safe for one writer (Refresh) and concurrent readers.
+// Store is safe for concurrent use: Refresh and Save are serialized, readers
+// never block on parsing.
 type Store struct {
 	mu      sync.RWMutex
+	rmu     sync.Mutex // serializes Refresh and Save
 	srcs    []source.Source
 	prices  *pricing.Table
 	units   map[string]unit
@@ -38,6 +44,7 @@ type Store struct {
 	events  []model.UsageEvent // derived, priced, deduped, time-sorted
 	limits  []model.LimitStatus
 	Errors  []error
+	saveErr error
 	Workers int
 
 	disabled map[string]bool // source names that are switched off
@@ -96,8 +103,20 @@ func (s *Store) Load() {
 	}
 	defer f.Close()
 	var st diskState
-	if gob.NewDecoder(f).Decode(&st) != nil || st.Version != cacheVersion {
+	if gob.NewDecoder(f).Decode(&st) != nil {
 		return
+	}
+	if st.Units == nil {
+		st.Units = map[string]unit{}
+	}
+	if st.Version != cacheVersion {
+		// Live logs are re-parsed by the new parser. Gone units cannot be,
+		// so their old results are the only record left: keep them.
+		for p, u := range st.Units {
+			if !u.Gone {
+				delete(st.Units, p)
+			}
+		}
 	}
 	s.mu.Lock()
 	s.units = st.Units
@@ -105,23 +124,40 @@ func (s *Store) Load() {
 	s.mu.Unlock()
 }
 
-// Save persists the units atomically.
+// Save persists the units atomically. Each call writes its own temp file, so
+// concurrent saves (other tokmon processes) never interleave.
 func (s *Store) Save() error {
 	if s.path == "" {
 		return nil
 	}
-	s.mu.RLock()
-	st := diskState{Version: cacheVersion, Units: s.units}
-	defer s.mu.RUnlock()
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+	s.rmu.Lock()
+	defer s.rmu.Unlock()
+	err := s.save()
+	s.mu.Lock()
+	s.saveErr = err
+	s.mu.Unlock()
+	return err
+}
+
+func (s *Store) save() error {
+	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp := s.path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	f, err := os.CreateTemp(dir, filepath.Base(s.path)+".*.tmp")
 	if err != nil {
 		return err
 	}
-	if err := gob.NewEncoder(f).Encode(st); err != nil {
+	tmp := f.Name()
+	defer os.Remove(tmp) // no-op after a successful rename
+	s.mu.RLock()
+	err = gob.NewEncoder(f).Encode(diskState{Version: cacheVersion, Units: s.units})
+	s.mu.RUnlock()
+	if err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Chmod(0o600); err != nil {
 		f.Close()
 		return err
 	}
@@ -137,9 +173,11 @@ type job struct {
 	fp   string
 }
 
-// Refresh re-parses changed units and drops deleted ones.
-// It returns true when anything changed.
+// Refresh re-parses changed units. Units whose log disappeared are kept and
+// marked Gone. It returns true when anything changed.
 func (s *Store) Refresh() bool {
+	s.rmu.Lock()
+	defer s.rmu.Unlock()
 	var jobs []job
 	seen := map[string]bool{}
 	var errs []error
@@ -156,22 +194,23 @@ func (s *Store) Refresh() bool {
 			seen[p] = true
 			fp, err := src.Fingerprint(p)
 			if err != nil {
+				errs = append(errs, fmt.Errorf("%s %s: %w", src.Name(), p, err))
 				continue
 			}
-			if u, ok := s.units[p]; ok && u.FP == fp && u.Source == src.Name() {
+			if u, ok := s.units[p]; ok && u.FP == fp && u.Source == src.Name() && !u.Gone {
 				continue
 			}
 			jobs = append(jobs, job{src, p, fp})
 		}
 	}
-	removed := 0
+	gone := 0
 	for p, u := range s.units {
-		if !seen[p] && !s.disabled[u.Source] {
-			removed++
+		if !seen[p] && !u.Gone && !s.disabled[u.Source] {
+			gone++
 		}
 	}
 	s.mu.RUnlock()
-	if len(jobs) == 0 && removed == 0 {
+	if len(jobs) == 0 && gone == 0 {
 		s.mu.Lock()
 		s.Errors = errs
 		s.mu.Unlock()
@@ -212,8 +251,9 @@ func (s *Store) Refresh() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for p, u := range s.units {
-		if !seen[p] && !s.disabled[u.Source] {
-			delete(s.units, p)
+		if !seen[p] && !u.Gone && !s.disabled[u.Source] {
+			u.Gone = true
+			s.units[p] = u
 		}
 	}
 	for _, d := range results {
@@ -232,7 +272,21 @@ func (s *Store) Refresh() bool {
 func (s *Store) rebuild() {
 	byID := map[string]model.UsageEvent{}
 	var limits []model.LimitStatus
-	for _, u := range s.units {
+	// Fixed order so ties in the dedupe below always pick the same copy;
+	// live units first so their session/project win over gone ones.
+	paths := make([]string, 0, len(s.units))
+	for p := range s.units {
+		paths = append(paths, p)
+	}
+	sort.Slice(paths, func(i, j int) bool {
+		a, b := s.units[paths[i]], s.units[paths[j]]
+		if a.Gone != b.Gone {
+			return !a.Gone
+		}
+		return paths[i] < paths[j]
+	})
+	for _, p := range paths {
+		u := s.units[p]
 		if s.disabled[u.Source] {
 			continue
 		}
@@ -308,9 +362,26 @@ func (s *Store) Limits() []model.LimitStatus {
 	return s.limits
 }
 
-// Errs returns errors from the last refresh.
+// Errs returns errors from the last refresh and the last save.
 func (s *Store) Errs() []error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.Errors
+	if s.saveErr == nil {
+		return s.Errors
+	}
+	out := append([]error(nil), s.Errors...)
+	return append(out, fmt.Errorf("cache save: %w", s.saveErr))
+}
+
+// GoneUnits counts cached units whose log file no longer exists.
+func (s *Store) GoneUnits() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	n := 0
+	for _, u := range s.units {
+		if u.Gone {
+			n++
+		}
+	}
+	return n
 }

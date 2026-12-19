@@ -34,6 +34,10 @@ func (o *Opencode) Units() ([]string, error) {
 
 func (o *Opencode) Fingerprint(p string) (string, error) { return statFingerprint(p, p+"-wal") }
 
+// The database and its -wal file live in this directory; writes to the wal
+// are what signal new activity.
+func (o *Opencode) WatchDirs() []string { return []string{filepath.Dir(o.db)} }
+
 // Legacy schema (until ~Oct 2026): one row per message in `message`.
 const opencodeLegacy = `SELECT id, session_id,
   json_extract(data,'$.providerID') AS provider,
@@ -127,8 +131,8 @@ func (o *Opencode) Parse(p string) (Result, error) {
 	for _, r := range rows {
 		// Anthropic-style: input excludes cache reads/writes; reasoning is
 		// reported next to output and billed at the output rate.
-		if r.Input+r.Output+r.Reasoning+r.CacheRead+r.CacheWrite == 0 {
-			continue
+		if r.Input+r.Output+r.Reasoning+r.CacheRead+r.CacheWrite == 0 || r.Created <= 0 {
+			continue // no usage, or no time (would land in 1970)
 		}
 		res.Events = append(res.Events, model.UsageEvent{
 			ID:           "oc:" + r.ID,
