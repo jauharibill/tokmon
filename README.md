@@ -104,22 +104,23 @@ tokmon update                            # install the latest release (see Updat
 There are four tabs. Charts update in real time: tokmon watches the log
 directories and re-reads within about a second of new activity (plus a 5-second
 fallback poll), and only changed files are re-parsed (the cache is at
-`~/Library/Caches/tokmon/state.gob`).
+`~/Library/Caches/tokmon/state.gob`). The newest bar and the live badge pulse
+so you can tell the chart is live even when nothing arrives.
 
 - **Overview**: cost cards (today, 7 days, month, all time), limit gauges, and cost per
-  day for the selected range.
+  minute/hour/day for the selected range.
 - **Calls**: a table of every call. `/` filters, `s` sorts by time, cost or tokens,
   `enter` shows details.
 - **Charts**: one panel per provider, each with its own scale. Each panel has tokens per
-  hour over the last 24h and cost per day. `←/→` selects a day and `[`/`]` selects an
-  hour; the ▶ line shows the exact cost, tokens and calls. `v` switches to a single
-  stacked chart.
+  hour over the last 24h and cost for the selected range. `←/→` selects a bar and `[`/`]`
+  selects an hour; the ▶ line shows the exact cost, tokens and calls. `v` switches to a
+  single stacked chart.
 - **Breakdown**: usage by model and by project.
 
 | Key | Action |
 |---|---|
 | `1`–`4`, `tab` | switch tab |
-| `r` | range: `24h` (rolling last 24 hours, per hour), `7d`, `30d`, `90d` (per day), `all` (from the first call, several days per bar if needed). The range in the header applies to every tab and chart; it starts at `30d`. |
+| `r` | range: `1h` (rolling last hour, per minute), `6h` (last 6 hours, per 5 minutes), `24h` (last 24 hours, per hour), `7d`, `30d`, `90d` (per day), `all` (from the first call, several days per bar if needed). The range in the header applies to every tab and chart; it starts at `30d`. |
 | `p` | provider filter |
 | `S` | switch sources on/off |
 | `U` | updates: check, install, restart (opens menu → Updates) |

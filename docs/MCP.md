@@ -121,6 +121,8 @@ MCP protocol versions `2025-06-18`, `2025-03-26` and `2024-11-05`.
 ## 4. Tools
 
 All tools are read-only. `range` is one of:
+- `1h`: per minute over the last hour;
+- `6h`: per 5 minutes over the last 6 hours;
 - `24h`: per hour over the last 24 hours;
 - `7d`, `30d` (the default), `90d`: per day;
 - `all`: from the first call, with several days per bar when needed.
@@ -129,7 +131,7 @@ All tools are read-only. `range` is one of:
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `usage_overview` | `range`, `provider`, `projects`, `image` (default true) | summary text and a 1200 px PNG. The PNG has cost and tokens per hour/day stacked by provider, totals, provider share, limits and top models. The image is also saved under `~/Library/Caches/tokmon/exports/` (newest 20 are kept). |
+| `usage_overview` | `range`, `provider`, `projects`, `image` (default true) | summary text and a 1200 px PNG. The PNG has cost and tokens per minute/5 minutes/hour/day stacked by provider, totals, provider share, limits and top models. The image is also saved under `~/Library/Caches/tokmon/exports/` (newest 20 are kept). |
 | `usage_data` | `range`, `provider`, `projects`, `image` (default true) | the report as JSON text and in `structuredContent`: `totals`, `providers`, `models`, `series.points[]` (each with a `by_provider` split), `limits`, `unpriced_models`, `cost_basis` — plus the same PNG as a second block. The first text block stays pure JSON. |
 | `usage_limits` | `range` (chart only, default `30d`), `image` (default true) | Claude 5h/weekly and Codex windows with `account` (when known, e.g. `main`, `work`), `used_pct`, `resets_at`, `source` (`exact` or `estimate`) and `as_of`, plus the chart for that range. With several accounts there is one window per account (README, "Several accounts"). |
 | `recent_calls` | `limit` (1–200, default 20), `provider`, `model` (substring), `projects` | the latest calls with time, model, tokens and cost |

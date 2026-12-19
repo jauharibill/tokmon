@@ -76,7 +76,7 @@ func main() {
 
 	fs := flag.NewFlagSet("tokmon", flag.ExitOnError)
 	once := fs.Bool("once", false, "print a text summary and exit")
-	since := fs.String("since", "", "start of range: 24h, 7d, 30d, today, month or YYYY-MM-DD (default: today for --once)")
+	since := fs.String("since", "", "start of range: 1h, 6h, 24h, 7d, 30d, today, month or YYYY-MM-DD (default: today for --once)")
 	provider := fs.String("provider", "", "only this provider: claude-code, codex, opencode, pi, omp, copilot, hermes, kilocode, cline, qwen, deepseek")
 	oauth := fs.Bool("claude-oauth", false, "EXPERIMENTAL: read exact Claude limits via the OAuth usage endpoint (token read from Keychain)")
 	noCache := fs.Bool("no-cache", false, "ignore and do not write the parse cache")
@@ -142,7 +142,7 @@ func parseSince(s string, now time.Time) (time.Time, error) {
 	if d, err := time.ParseDuration(s); err == nil {
 		return now.Add(-d), nil
 	}
-	return time.Time{}, fmt.Errorf("bad --since %q (use 24h, 7d, today, month, all or YYYY-MM-DD)", s)
+	return time.Time{}, fmt.Errorf("bad --since %q (use 1h, 6h, 24h, 7d, today, month, all or YYYY-MM-DD)", s)
 }
 
 func doctor() int {
@@ -204,7 +204,7 @@ func sourcesCmd(args []string) int {
 func exportCmd(args []string) int {
 	fs := flag.NewFlagSet("export", flag.ExitOnError)
 	formatF := fs.String("format", "json", "json, text or png")
-	rangeF := fs.String("range", agg.DefaultRange, "24h, 7d, 30d, 90d or all")
+	rangeF := fs.String("range", agg.DefaultRange, "1h, 6h, 24h, 7d, 30d, 90d or all")
 	provider := fs.String("provider", "", "only this provider: claude-code, codex, opencode, pi, omp, copilot, hermes, kilocode, cline, qwen, deepseek")
 	projects := fs.Bool("projects", false, "include the per-project breakdown (project paths may name clients)")
 	out := fs.String("out", "", "output file; default stdout (png: saved under the cache dir, path printed)")

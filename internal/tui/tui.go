@@ -27,6 +27,11 @@ import (
 // installed while tokmon runs, missed events).
 const refreshEvery = 5 * time.Second
 
+// pulseEvery drives the chart's live pulse; pulseFrames is the number of
+// frames in one breath.
+const pulseEvery = 140 * time.Millisecond
+const pulseFrames = 10
+
 // activityQuiet is how long a burst of log writes must go silent before the
 // watcher reports it, so streaming sessions refresh about twice a second
 // instead of once per line.
@@ -44,9 +49,18 @@ const (
 var tabNames = []string{"Overview", "Calls", "Charts", "Breakdown"}
 
 var ranges = []struct {
-	name string
-	days int // 0 = special; 1 = rolling last 24h, not a calendar day
-}{{"24h", 1}, {"7d", 7}, {"30d", 30}, {"90d", 90}, {"all", 0}}
+	name   string
+	window time.Duration // rolling window for sub-day/24h ranges
+	days   int           // calendar days for daily ranges; 0 = all
+}{
+	{"1h", time.Hour, 0},
+	{"6h", 6 * time.Hour, 0},
+	{"24h", 24 * time.Hour, 0},
+	{"7d", 0, 7},
+	{"30d", 0, 30},
+	{"90d", 0, 90},
+	{"all", 0, 0},
+}
 
 // defaultRangeIdx is the index of agg.DefaultRange in ranges.
 func defaultRangeIdx() int {
@@ -66,8 +80,16 @@ type refreshedMsg struct {
 }
 type tickMsg time.Time
 
+// pulseTickMsg advances the chart's live pulse; gen invalidates ticks left
+// over from a tab that no longer shows a graph.
+type pulseTickMsg struct{ gen int }
+
 // activityMsg reports a burst of log writes seen by the file watcher.
 type activityMsg struct{}
+
+func pulseTick(gen int) tea.Cmd {
+	return tea.Tick(pulseEvery, func(time.Time) tea.Msg { return pulseTickMsg{gen: gen} })
+}
 
 // activityCmd waits for the next signal from the watcher.
 func activityCmd(ch <-chan struct{}) tea.Cmd {
@@ -118,6 +140,10 @@ type Model struct {
 	spin     spinner.Model // animated while busy() (log scan, refresh, OAuth fetch, diagnostics)
 	spinning bool          // a spinner tick is in flight
 
+	pulse        int  // chart live-pulse frame
+	pulseGen     int  // generation of the pulse ticker
+	pulseRunning bool // a pulse tick is in flight
+
 	watcher  *watch.Watcher // reports log writes as they happen (nil without watchable dirs)
 	activity chan struct{}  // coalesced watcher signals, size 1
 	pending  bool           // activity arrived while a refresh was running
@@ -156,6 +182,7 @@ func newModel(a *app.App) Model {
 		a: a, filter: ti, table: t, rangeIdx: defaultRangeIdx(), loading: true, firstLoad: true,
 		evs: a.Store.Events(), providers: []string{""}, numInput: ni,
 		spin: spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(warnStyle)), spinning: true,
+		pulseGen: 1, pulseRunning: true,
 		activity: make(chan struct{}, 1),
 	}
 	m.upd.plan = update.Detect()
@@ -199,7 +226,7 @@ func tick() tea.Cmd {
 }
 
 func (m Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{refreshCmd(m.a), tick(), updateTick(), m.spin.Tick}
+	cmds := []tea.Cmd{refreshCmd(m.a), tick(), updateTick(), m.spin.Tick, pulseTick(m.pulseGen)}
 	if m.watcher != nil {
 		cmds = append(cmds, activityCmd(m.activity))
 	}
@@ -230,13 +257,46 @@ func (m Model) provider() string {
 
 func (m Model) since(now time.Time) time.Time {
 	r := ranges[m.rangeIdx]
-	switch r.days {
-	case 0:
+	if r.window > 0 {
+		return now.Add(-r.window) // rolling window ("1h", "6h", "24h")
+	}
+	if r.days == 0 {
 		return time.Time{}
-	case 1:
-		return now.Add(-24 * time.Hour) // "24h" is a rolling window
 	}
 	return agg.DayStart(now).AddDate(0, 0, -(r.days - 1))
+}
+
+func (m Model) graphTab() bool { return m.tab == tabOverview || m.tab == tabCharts }
+
+// liveBadge is the pulsing "live" marker shown beside chart titles.
+func (m Model) liveBadge() string {
+	frames := []string{"·", "•", "●", "•"}
+	f := frames[(m.pulse/2)%len(frames)]
+	amount := pulseAmount(m.pulse)
+	dot := lipgloss.NewStyle().Foreground(accent)
+	label := dim.Render(" live")
+	if amount > 0.5 {
+		dot = dot.Bold(true)
+		label = lipgloss.NewStyle().Foreground(accent).Render(" live")
+	}
+	return dot.Render(f) + label
+}
+
+// ensurePulse starts or stops the live-pulse ticker for the current tab.
+func (m *Model) ensurePulse() tea.Cmd {
+	if !m.graphTab() {
+		if m.pulseRunning {
+			m.pulseRunning = false
+			m.pulseGen++
+		}
+		return nil
+	}
+	if m.pulseRunning {
+		return nil
+	}
+	m.pulseGen++
+	m.pulseRunning = true
+	return pulseTick(m.pulseGen)
 }
 
 // busy reports work the user is waiting on; the spinner runs only then.
@@ -281,6 +341,17 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.layoutTable()
 		return m, nil
+	case pulseTickMsg:
+		if msg.gen != m.pulseGen {
+			return m, nil // stale tick from a tab we already left
+		}
+		if !m.graphTab() {
+			m.pulseRunning = false
+			return m, nil
+		}
+		m.pulseRunning = true
+		m.pulse = (m.pulse + 1) % pulseFrames
+		return m, pulseTick(msg.gen)
 	case tickMsg:
 		if m.watcher != nil {
 			// Roots created since startup (a tool installed mid-session) join
@@ -376,18 +447,18 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "1", "2", "3", "4":
 			m.tab = tab(msg.String()[0] - '1')
 			m.layoutTable()
-			return m, nil
+			return m, m.ensurePulse()
 		case "tab", "right", "l":
 			if (m.tab != tabCalls && m.tab != tabCharts) || msg.String() == "tab" {
 				m.tab = (m.tab + 1) % 4
 				m.layoutTable()
-				return m, nil
+				return m, m.ensurePulse()
 			}
 		case "shift+tab", "left", "h":
 			if (m.tab != tabCalls && m.tab != tabCharts) || msg.String() == "shift+tab" {
 				m.tab = (m.tab + 3) % 4
 				m.layoutTable()
-				return m, nil
+				return m, m.ensurePulse()
 			}
 		case "r":
 			m.rangeIdx = (m.rangeIdx + 1) % len(ranges)
@@ -539,7 +610,7 @@ func (m Model) viewFooter() string {
 		if m.stacked {
 			mode = "stacked"
 		}
-		keys = "←→ day · [ ] hour · t now · v view:" + mode + " · " + keys
+		keys = "←→ bar · [ ] hour · t now · v view:" + mode + " · " + keys
 	}
 	if m.tab == tabCalls {
 		keys = "↑↓ move · / filter · s sort:" + sortNames[m.sortBy] + " · enter detail · esc clear · " + keys
@@ -603,7 +674,7 @@ func (m Model) viewOverview() string {
 
 	// Cost chart for the selected range (same range as the header).
 	per := m.costPeriod(agg.Filter(m.evs, time.Time{}, prov), now, m.w-axisW-2)
-	out += section.Render(" "+per.title()) + dim.Render("  "+per.caption()) + "   " + legend(m.chartOrder()) + "\n"
+	out += section.Render(" "+per.title()) + dim.Render("  "+per.caption()) + "   " + m.liveBadge() + " " + legend(m.chartOrder()) + "\n"
 	chartH := max(3, m.h-lipgloss.Height(out)-9)
 	out += strings.Join(per.chart(m.chartOrder(), chartH, -1).render(), "\n") + "\n"
 	out += strings.Repeat(" ", axisW) + per.summary() + "\n"
@@ -733,7 +804,7 @@ func (m Model) chartOrder() []string {
 
 // ---------- chart helpers ----------
 
-func hourChart(bs []agg.Bucket, order []string, height, colW, gap, selected int) chartSpec {
+func hourChart(bs []agg.Bucket, order []string, height, colW, gap, selected, pulse int) chartSpec {
 	cols := make([]map[string]float64, len(bs))
 	for i, b := range bs {
 		cols[i] = map[string]float64{}
@@ -743,7 +814,7 @@ func hourChart(bs []agg.Bucket, order []string, height, colW, gap, selected int)
 	}
 	return chartSpec{
 		cols: cols, order: order, height: height, colW: colW, gap: gap,
-		yfmt: format.Compact, vfmt: format.Compact, selected: selected,
+		yfmt: format.Compact, vfmt: format.Compact, selected: selected, pulse: pulse,
 		xlabels: labelEvery(len(bs), colW, gap, 5, func(i int) string { return bs[i].Start.Local().Format("15:04") }),
 	}
 }
@@ -761,16 +832,18 @@ func breakdown(costs map[string]float64, order []string) string {
 	return dim.Render(" (") + strings.Join(parts, dim.Render(", ")) + dim.Render(")")
 }
 
-// period is the cost series for the selected range: hours of today, one
+// period is the cost series for the selected range: minutes, hours, one
 // bar per day, or one bar per k days when the range is wider than the plot.
 type period struct {
-	bs     []agg.Bucket
-	hourly bool
-	k      int // days per bar (daily only)
-	colW   int
-	gap    int
-	span   string // "last 24 hours", "last 7 days", "since 01 Oct 2026"
-	now    time.Time
+	bs       []agg.Bucket
+	interval time.Duration
+	unitName string
+	k        int // days per bar (daily only)
+	colW     int
+	gap      int
+	span     string // "last hour", "last 24 hours", "last 7 days", "all time, since 01 Oct 2026"
+	now      time.Time
+	pulse    int
 }
 
 // firstEvent is the time of the earliest loaded event (zero when none).
@@ -784,7 +857,7 @@ func (m Model) firstEvent() time.Time {
 // costPeriod buckets evs for the selected range so it fits in plot columns.
 func (m Model) costPeriod(evs []model.UsageEvent, now time.Time, plot int) period {
 	ap := agg.NewPeriod(ranges[m.rangeIdx].name, evs, m.firstEvent(), now, plot)
-	p := period{bs: ap.Buckets, hourly: ap.Hourly, k: ap.K, span: ap.Span, now: now}
+	p := period{bs: ap.Buckets, interval: ap.Interval, unitName: ap.Unit(), k: ap.K, span: ap.Span, now: now, pulse: m.pulse}
 	c := len(p.bs)
 	if c*2-1 <= plot {
 		p.gap = 1
@@ -795,9 +868,14 @@ func (m Model) costPeriod(evs []model.UsageEvent, now time.Time, plot int) perio
 	return p
 }
 
+func (p period) subDay() bool { return p.interval > 0 && p.interval < 24*time.Hour }
+
 func (p period) unit() string {
+	if p.unitName != "" {
+		return p.unitName
+	}
 	switch {
-	case p.hourly:
+	case p.subDay():
 		return "hour"
 	case p.k == 1:
 		return "day"
@@ -808,8 +886,8 @@ func (p period) unit() string {
 func (p period) title() string { return "Cost per " + p.unit() }
 
 func (p period) caption() string {
-	if p.hourly {
-		return "Y: USD · X: hour, last 24h"
+	if p.subDay() {
+		return "Y: USD · X: " + p.unit() + ", " + p.span
 	}
 	if p.k > 1 {
 		return fmt.Sprintf("Y: USD · X: date (each bar = %d days), %s", p.k, p.span)
@@ -824,13 +902,13 @@ func (p period) chart(order []string, height, selected int) chartSpec {
 	}
 	lab := func(i int) string { return p.bs[i].Start.Format("02 Jan") }
 	ln := 6
-	if p.hourly {
+	if p.subDay() {
 		lab, ln = func(i int) string { return p.bs[i].Start.Local().Format("15:04") }, 5
 	}
 	return chartSpec{
 		cols: cols, order: order, height: height, colW: p.colW, gap: p.gap,
 		yfmt: format.USDCompact, vfmt: format.USDCompact, selected: selected,
-		xlabels: labelEvery(len(p.bs), p.colW, p.gap, ln, lab),
+		xlabels: labelEvery(len(p.bs), p.colW, p.gap, ln, lab), pulse: p.pulse,
 	}
 }
 
@@ -864,7 +942,7 @@ func (p period) summary() string {
 func (p period) label(i int) string {
 	b := p.bs[i]
 	switch {
-	case p.hourly:
+	case p.subDay():
 		return b.Start.Local().Format("15:04")
 	case p.k > 1:
 		return b.Start.Format("02 Jan") + "–" + b.End.AddDate(0, 0, -1).Format("02 Jan")
@@ -875,8 +953,8 @@ func (p period) label(i int) string {
 // readout explains the selected bar in words.
 func (p period) readout(i int, order []string) string {
 	b := p.bs[i]
-	if p.hourly {
-		return hourReadout(b, order)
+	if p.subDay() {
+		return bucketReadout(b, p.interval, order)
 	}
 	var d string
 	if p.k > 1 {
@@ -891,10 +969,10 @@ func (p period) readout(i int, order []string) string {
 		dim.Render(fmt.Sprintf(" · %s tokens · %d calls", format.Tokens(b.TotalToken), b.TotalCalls))
 }
 
-// hourReadout explains the selected hour in words.
-func hourReadout(b agg.Bucket, order []string) string {
+// bucketReadout explains the selected sub-day bucket in words.
+func bucketReadout(b agg.Bucket, interval time.Duration, order []string) string {
 	st := b.Start.Local()
-	return markerStyle.Render("▶ ") + bold.Render(st.Format("15:04")+"–"+st.Add(59*time.Minute).Format("15:04")+" "+st.Format("Mon 02 Jan")) +
+	return markerStyle.Render("▶ ") + bold.Render(st.Format("15:04")+"–"+st.Add(interval).Format("15:04")+" "+st.Format("Mon 02 Jan")) +
 		"  " + bold.Render(format.Tokens(b.TotalToken)+" tokens") + dim.Render(" · ") + format.USD(b.TotalCost) + breakdown(b.Cost, order) +
 		dim.Render(fmt.Sprintf(" · %d calls", b.TotalCalls))
 }
@@ -1093,7 +1171,7 @@ func (m Model) viewChartsSplit() string {
 	}
 
 	var out strings.Builder
-	out.WriteString(section.Render(" Per provider") + dim.Render("  each panel has its own Y scale · ") + m.chartsHint() + "\n\n")
+	out.WriteString(section.Render(" Per provider") + dim.Render("  each panel has its own Y scale · ") + m.liveBadge() + dim.Render(" · ") + m.chartsHint() + "\n\n")
 	bodyH := m.h - 6 - len(idle)
 	per := 10
 	if len(active) > 0 {
@@ -1115,14 +1193,14 @@ func (m Model) viewChartsSplit() string {
 			dim.Render(fmt.Sprintf(" · %s tokens · %d calls", format.Tokens(rangeTot.Tokens()), rangeTot.Calls)) +
 			dim.Render("   last 24h: ") + bold.Render(format.Tokens(tok24)+" tokens") + "\n")
 
-		left := hourChart(hb, []string{p}, chartH, hcw, 1, hs)
+		left := hourChart(hb, []string{p}, chartH, hcw, 1, hs, m.pulse)
 		right := cp.chart([]string{p}, chartH, cs)
 		lt := padRight(bold.Render("Tokens per hour")+dim.Render("  Y: tokens · X: hour, last 24h (fixed)"), half)
 		rt := bold.Render(cp.title()) + dim.Render("  "+cp.caption())
 		out.WriteString(" " + lt + "  " + rt + "\n")
 		out.WriteString(lipgloss.JoinHorizontal(lipgloss.Top,
 			padRight(strings.Join(left.render(), "\n"), half), "  ", strings.Join(right.render(), "\n")) + "\n")
-		out.WriteString(" " + padRight(hourReadout(hb[hs], []string{p}), half) + "  " + cp.readout(cs, []string{p}) + "\n\n")
+		out.WriteString(" " + padRight(bucketReadout(hb[hs], time.Hour, []string{p}), half) + "  " + cp.readout(cs, []string{p}) + "\n\n")
 	}
 	for _, p := range idle {
 		last := ""
@@ -1145,10 +1223,10 @@ func (m Model) viewChartsStacked() string {
 	hs, cs := pick(len(hb), m.hourCur), pick(len(cp.bs), m.dayCur)
 
 	var out strings.Builder
-	out.WriteString(section.Render(" All providers stacked") + "  " + legend(order) + "   " + m.chartsHint() + "\n\n")
+	out.WriteString(section.Render(" All providers stacked") + "  " + legend(order) + "   " + m.liveBadge() + "   " + m.chartsHint() + "\n\n")
 	out.WriteString(" " + bold.Render("Tokens per hour") + dim.Render("  Y: tokens · X: hour of day (local time), last 24h (fixed)") + "\n")
-	out.WriteString(strings.Join(hourChart(hb, order, chartH, hourColW(m.w-axisW-2), 1, hs).render(), "\n") + "\n")
-	out.WriteString(" " + hourReadout(hb[hs], order) + "\n\n")
+	out.WriteString(strings.Join(hourChart(hb, order, chartH, hourColW(m.w-axisW-2), 1, hs, m.pulse).render(), "\n") + "\n")
+	out.WriteString(" " + bucketReadout(hb[hs], time.Hour, order) + "\n\n")
 	out.WriteString(" " + bold.Render(cp.title()) + dim.Render("  "+cp.caption()) + "\n")
 	out.WriteString(strings.Join(cp.chart(order, chartH, cs).render(), "\n") + "\n")
 	out.WriteString(" " + cp.readout(cs, order) + "  " + dim.Render("│ ") + cp.summary() + "\n")

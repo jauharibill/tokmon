@@ -1,6 +1,10 @@
 package tui
 
-import "github.com/charmbracelet/lipgloss"
+import (
+	"strconv"
+
+	"github.com/charmbracelet/lipgloss"
+)
 
 var (
 	accent = lipgloss.Color("#D97757")
@@ -33,10 +37,27 @@ var (
 	}
 )
 
-func providerStyle(p string) lipgloss.Style {
+func providerColor(p string) lipgloss.Color {
 	c, ok := providerColors[p]
 	if !ok {
-		c = lipgloss.Color("245")
+		return lipgloss.Color("245")
 	}
-	return lipgloss.NewStyle().Foreground(c)
+	return c
+}
+
+func providerStyle(p string) lipgloss.Style {
+	return lipgloss.NewStyle().Foreground(providerColor(p))
+}
+
+func hexColor(s string) (uint8, uint8, uint8, bool) {
+	if len(s) != 7 || s[0] != '#' {
+		return 0, 0, 0, false
+	}
+	r, e1 := strconv.ParseUint(s[1:3], 16, 8)
+	g, e2 := strconv.ParseUint(s[3:5], 16, 8)
+	b, e3 := strconv.ParseUint(s[5:7], 16, 8)
+	if e1 != nil || e2 != nil || e3 != nil {
+		return 0, 0, 0, false
+	}
+	return uint8(r), uint8(g), uint8(b), true
 }

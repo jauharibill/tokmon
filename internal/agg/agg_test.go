@@ -65,3 +65,36 @@ func TestNormalizeRangeDefault(t *testing.T) {
 		t.Fatalf("7 = %q, want 7d", r)
 	}
 }
+
+func TestNormalizeRangeSubHour(t *testing.T) {
+	for in, want := range map[string]string{"1h": "1h", "1": "1h", "hour": "1h", "6h": "6h", "6": "6h", "6hours": "6h"} {
+		if got, err := NormalizeRange(in); err != nil || got != want {
+			t.Errorf("NormalizeRange(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+}
+
+func TestPeriod1hAnd6h(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 34, 30, 0, time.Local)
+	evs := []model.UsageEvent{
+		{Time: now.Add(-2 * time.Hour), CostUSD: 99, Priced: true},
+		{Time: now.Add(-5 * time.Hour), CostUSD: 2, Priced: true},
+		{Time: now.Add(-5 * time.Minute), CostUSD: 1, Priced: true},
+	}
+
+	h1 := NewPeriod("1h", evs, evs[0].Time, now, 0)
+	if len(h1.Buckets) != 60 || h1.Interval != time.Minute || h1.Unit() != "minute" || h1.Span != "last hour" {
+		t.Fatalf("1h period: len=%d interval=%v unit=%q span=%q", len(h1.Buckets), h1.Interval, h1.Unit(), h1.Span)
+	}
+	if h1.TotalCost() != 1 || h1.Label(59) != "12:34" {
+		t.Fatalf("1h total=%v last label=%q", h1.TotalCost(), h1.Label(59))
+	}
+
+	h6 := NewPeriod("6h", evs, evs[0].Time, now, 0)
+	if len(h6.Buckets) != 72 || h6.Interval != 5*time.Minute || h6.Unit() != "5 minutes" || h6.Span != "last 6 hours" {
+		t.Fatalf("6h period: len=%d interval=%v unit=%q span=%q", len(h6.Buckets), h6.Interval, h6.Unit(), h6.Span)
+	}
+	if h6.TotalCost() != 102 || h6.Label(71) != "12:30" {
+		t.Fatalf("6h total=%v last label=%q", h6.TotalCost(), h6.Label(71))
+	}
+}

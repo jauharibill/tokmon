@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"math"
 	"strings"
 
@@ -20,6 +21,7 @@ type barOpts struct {
 	maxV     float64      // value of the top of the plot (0 = data max)
 	selected int          // highlighted column, -1 for none
 	grid     map[int]bool // rows that get a dotted gridline
+	pulse    int          // live-pulse phase for the newest column (0 = static)
 }
 
 // stackedBars renders columns of per-provider values as a vertical stacked
@@ -54,6 +56,7 @@ func stackedBars(cols []map[string]float64, order []string, height, colW, gap in
 		}
 		total := math.Min(acc, float64(height))
 		sel := ci == o.selected
+		live := o.pulse > 0 && ci == len(cols)-1
 		for row := 0; row < height; row++ {
 			b := float64(height - 1 - row) // bottom index of this cell
 			var cell string
@@ -67,15 +70,31 @@ func stackedBars(cols []map[string]float64, order []string, height, colW, gap in
 						break
 					}
 				}
-				cell = providerStyle(p).Render(strings.Repeat("█", colW))
+				style := providerStyle(p)
+				if live {
+					style = liveStyle(p, o.pulse)
+				}
+				cell = style.Render(strings.Repeat("█", colW))
 			case total > b && int(math.Round((total-b)*8)) > 0:
 				idx := min(int(math.Round((total-b)*8)), 8)
-				cell = providerStyle(segs[len(segs)-1].p).Render(strings.Repeat(string(partial[idx]), colW))
+				p := segs[len(segs)-1].p
+				style := providerStyle(p)
+				if live {
+					style = liveStyle(p, o.pulse)
+				}
+				cell = style.Render(strings.Repeat(string(partial[idx]), colW))
 			case total > 0 && b == 0:
 				// keep tiny non-zero values visible
-				cell = providerStyle(segs[len(segs)-1].p).Render(strings.Repeat(string(partial[1]), colW))
+				p := segs[len(segs)-1].p
+				style := providerStyle(p)
+				if live {
+					style = liveStyle(p, o.pulse)
+				}
+				cell = style.Render(strings.Repeat(string(partial[1]), colW))
 			case sel:
 				cell = selBg.Render(strings.Repeat(" ", colW))
+			case live && b == 0:
+				cell = liveMarker(o.pulse, colW)
 			case o.grid[row]:
 				cell = gridStyle.Render(strings.Repeat("┄", colW))
 			default:
@@ -126,6 +145,7 @@ type chartSpec struct {
 	vfmt     func(float64) string // per-bar value labels; nil = none
 	xlabels  []string             // one per column, "" = no label
 	selected int                  // -1 = none
+	pulse    int                  // live-pulse phase for the newest column (0 = static)
 }
 
 func (c chartSpec) width() int { return axisW + len(c.cols)*(c.colW+c.gap) - c.gap }
@@ -164,7 +184,7 @@ func (c chartSpec) render() []string {
 			grid[r] = true
 		}
 	}
-	bars := stackedBars(c.cols, c.order, h, c.colW, c.gap, barOpts{maxV: top, selected: c.selected, grid: grid})
+	bars := stackedBars(c.cols, c.order, h, c.colW, c.gap, barOpts{maxV: top, selected: c.selected, grid: grid, pulse: c.pulse})
 	plotW := len(c.cols)*(c.colW+c.gap) - c.gap
 	out := make([]string, 0, h+3)
 	for r, l := range bars {
@@ -295,4 +315,46 @@ func padLeft(s string, w int) string {
 		return strings.Repeat(" ", d) + s
 	}
 	return s
+}
+
+// pulseAmount is a triangular 0→1→0 breath across pulseFrames.
+func pulseAmount(phase int) float64 {
+	if pulseFrames <= 1 {
+		return 0
+	}
+	x := float64(phase%pulseFrames) / float64(pulseFrames)
+	return 1 - math.Abs(2*x-1)
+}
+
+// brighten blends a hex colour toward white by f (0 keeps it unchanged).
+func brighten(c lipgloss.Color, f float64) lipgloss.Color {
+	r, g, b, ok := hexColor(string(c))
+	if !ok || f <= 0 {
+		return c
+	}
+	f = math.Min(f, 1)
+	r = uint8(float64(r) + (255-float64(r))*f)
+	g = uint8(float64(g) + (255-float64(g))*f)
+	b = uint8(float64(b) + (255-float64(b))*f)
+	return lipgloss.Color(fmt.Sprintf("#%02X%02X%02X", r, g, b))
+}
+
+func liveStyle(p string, phase int) lipgloss.Style {
+	amount := pulseAmount(phase)
+	return lipgloss.NewStyle().Foreground(brighten(providerColor(p), amount*0.65)).Bold(amount > 0.5)
+}
+
+func liveMarker(phase, colW int) string {
+	frames := []string{"·", "•", "●", "•"}
+	glyph := frames[(phase/2)%len(frames)]
+	left := max(0, (colW-1)/2)
+	s := strings.Repeat(" ", left) + glyph
+	if pad := colW - left - 1; pad > 0 {
+		s += strings.Repeat(" ", pad)
+	}
+	st := lipgloss.NewStyle().Foreground(accent)
+	if pulseAmount(phase) > 0.5 {
+		st = st.Bold(true)
+	}
+	return st.Render(s)
 }

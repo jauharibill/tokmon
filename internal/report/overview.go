@@ -16,7 +16,7 @@ const CostBasis = "API-equivalent cost at list prices in USD (subscription plans
 
 // Options select what an overview covers.
 type Options struct {
-	Range    string // today, 7d, 30d, 90d, all
+	Range    string // 1h, 6h, 24h, 7d, 30d, 90d, all
 	Provider string // "" = all providers
 	Projects bool   // include the per-project breakdown (off by default: paths can name clients)
 	TopN     int    // models/projects listed (default 8)
@@ -60,7 +60,7 @@ type GroupOut struct {
 }
 
 type SeriesOut struct {
-	Unit       string     `json:"unit"` // hour, day, "N days"
+	Unit       string     `json:"unit"` // minute, "5 minutes", hour, day, "N days"
 	DaysPerBar int        `json:"days_per_bar"`
 	Points     []PointOut `json:"points"`
 }

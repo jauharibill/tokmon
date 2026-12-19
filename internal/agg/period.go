@@ -9,8 +9,8 @@ import (
 )
 
 // RangeNames are the ranges every view understands, in cycle order.
-// "24h" is a rolling last-24-hours window, not a calendar day.
-var RangeNames = []string{"24h", "7d", "30d", "90d", "all"}
+// "1h", "6h" and "24h" are rolling windows, not calendar days.
+var RangeNames = []string{"1h", "6h", "24h", "7d", "30d", "90d", "all"}
 
 // DefaultRange is the range used when none is given: the dashboard on
 // start, `tokmon export` and the MCP tools.
@@ -34,27 +34,34 @@ func RangeDays(name string) (int, bool) {
 	return 0, false
 }
 
-// Period is the cost series for a range: one bar per hour of the last 24
-// hours, one per day, or one per K days when the range has more days than
-// maxBars.
+// Period is the cost series for a range: one bar per minute or five minutes
+// for the shortest windows, one per hour of the last 24 hours, one per day,
+// or one per K days when the range has more days than maxBars.
 type Period struct {
-	Range   string   `json:"range"`
-	Buckets []Bucket `json:"-"`
-	Hourly  bool     `json:"hourly"`
-	K       int      `json:"days_per_bar"`
-	Span    string   `json:"span"` // "last 24 hours", "last 7 days", "all time, since 25 May 2026"
-	Start   time.Time
-	End     time.Time
+	Range    string        `json:"range"`
+	Buckets  []Bucket      `json:"-"`
+	Interval time.Duration `json:"interval"`
+	K        int           `json:"days_per_bar"`
+	Span     string        `json:"span"` // "last hour", "last 24 hours", "last 7 days", "all time, since 25 May 2026"
+	Start    time.Time
+	End      time.Time
 }
 
 // NewPeriod buckets evs for a range. first is the time of the earliest event
 // overall (used by "all"); maxBars limits the bar count (<=0: unlimited).
 func NewPeriod(rangeName string, evs []model.UsageEvent, first, now time.Time, maxBars int) Period {
-	p := Period{Range: rangeName, K: 1, End: now}
-	if rangeName == "24h" || rangeName == "today" { // "today" is the old name of this range
-		p.Hourly, p.Span = true, "last 24 hours"
-		p.Buckets = Series(evs, now, time.Hour, 24)
-	} else {
+	p := Period{Range: rangeName, Interval: 24 * time.Hour, K: 1, End: now}
+	switch rangeName {
+	case "1h":
+		p.Interval, p.Span = time.Minute, "last hour"
+		p.Buckets = Series(evs, now, p.Interval, 60)
+	case "6h":
+		p.Interval, p.Span = 5*time.Minute, "last 6 hours"
+		p.Buckets = Series(evs, now, p.Interval, 72)
+	case "24h", "today": // "today" is the old name of this range
+		p.Interval, p.Span = time.Hour, "last 24 hours"
+		p.Buckets = Series(evs, now, p.Interval, 24)
+	default:
 		n, _ := RangeDays(rangeName)
 		if n == 0 {
 			n = 7
@@ -65,7 +72,7 @@ func NewPeriod(rangeName string, evs []model.UsageEvent, first, now time.Time, m
 		if maxBars > 0 && n > maxBars {
 			p.K = (n + maxBars - 1) / maxBars
 		}
-		p.Buckets = Merge(Series(evs, now, 24*time.Hour, n), p.K)
+		p.Buckets = Merge(Series(evs, now, p.Interval, n), p.K)
 		if rangeName == "all" {
 			p.Span = "all time, since " + DayStart(now).AddDate(0, 0, -(n-1)).Format("02 Jan 2006")
 		} else {
@@ -78,11 +85,21 @@ func NewPeriod(rangeName string, evs []model.UsageEvent, first, now time.Time, m
 	return p
 }
 
-// Unit is "hour", "day" or "N days".
+// Unit is "minute", "5 minutes", "hour", "day" or "N days".
 func (p Period) Unit() string {
 	switch {
-	case p.Hourly:
-		return "hour"
+	case p.Interval > 0 && p.Interval < 24*time.Hour:
+		if p.Interval == time.Hour {
+			return "hour"
+		}
+		if p.Interval%time.Minute == 0 {
+			n := int(p.Interval / time.Minute)
+			if n == 1 {
+				return "minute"
+			}
+			return fmt.Sprintf("%d minutes", n)
+		}
+		return p.Interval.String()
 	case p.K == 1:
 		return "day"
 	}
@@ -93,7 +110,7 @@ func (p Period) Unit() string {
 func (p Period) Label(i int) string {
 	b := p.Buckets[i]
 	switch {
-	case p.Hourly:
+	case p.Interval > 0 && p.Interval < 24*time.Hour:
 		return b.Start.Local().Format("15:04")
 	case p.K > 1:
 		return b.Start.Format("02 Jan") + "–" + b.End.AddDate(0, 0, -1).Format("02 Jan")
@@ -127,6 +144,10 @@ func NormalizeRange(s string) (string, error) {
 	switch s {
 	case "":
 		return DefaultRange, nil
+	case "1", "1h", "hour":
+		return "1h", nil
+	case "6", "6h", "6hours":
+		return "6h", nil
 	case "7", "7d", "week", "7days":
 		return "7d", nil
 	case "1d", "day", "24h", "today":
@@ -139,5 +160,5 @@ func NormalizeRange(s string) (string, error) {
 	if _, ok := RangeDays(s); ok {
 		return s, nil
 	}
-	return "", fmt.Errorf("unknown range %q (use 24h, 7d, 30d, 90d or all)", s)
+	return "", fmt.Errorf("unknown range %q (use 1h, 6h, 24h, 7d, 30d, 90d or all)", s)
 }

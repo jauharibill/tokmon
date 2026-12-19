@@ -34,3 +34,24 @@ func TestChartTicksAndLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestPulseAmountAndLiveMarker(t *testing.T) {
+	if a := pulseAmount(0); a != 0 {
+		t.Fatalf("pulseAmount(0) = %v, want 0", a)
+	}
+	if a := pulseAmount(5); a != 1 {
+		t.Fatalf("pulseAmount(5) = %v, want 1", a)
+	}
+	spec := chartSpec{
+		cols: []map[string]float64{{"x": 10}, {"x": 0}}, order: []string{"x"},
+		height: 3, colW: 1, gap: 0, yfmt: format.USDCompact, xlabels: []string{"a", "b"},
+	}
+	live := strings.Join(append(spec.render(), ""), "\n")
+	if strings.Contains(live, "●") {
+		t.Fatal("static chart has a live marker")
+	}
+	spec.pulse = 5
+	if out := strings.Join(spec.render(), "\n"); !strings.Contains(out, "●") {
+		t.Fatalf("pulsing chart missing live marker on empty newest column:\n%s", out)
+	}
+}
