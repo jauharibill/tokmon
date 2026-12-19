@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jauharibill/tokmon/internal/model"
+	"github.com/jauharibill/tokmon/internal/watch"
 )
 
 // Qwen reads Qwen Code usage data under ~/.qwen. Current versions write one
@@ -65,7 +66,7 @@ func (q *Qwen) Units() ([]string, error) {
 
 func (q *Qwen) Fingerprint(p string) (string, error) { return statFingerprint(p) }
 
-func (q *Qwen) WatchDirs() []string { return []string{q.root} }
+func (q *Qwen) WatchDirs() []watch.Target { return []watch.Target{{Path: q.root, Recurse: true}} }
 
 // qwenUsage is the Gemini-style usageMetadata on a chat transcript record.
 type qwenUsage struct {

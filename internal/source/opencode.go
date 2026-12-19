@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jauharibill/tokmon/internal/model"
+	"github.com/jauharibill/tokmon/internal/watch"
 )
 
 // Opencode reads opencode's SQLite store through the sqlite3 CLI in
@@ -35,8 +36,9 @@ func (o *Opencode) Units() ([]string, error) {
 func (o *Opencode) Fingerprint(p string) (string, error) { return statFingerprint(p, p+"-wal") }
 
 // The database and its -wal file live in this directory; writes to the wal
-// are what signal new activity.
-func (o *Opencode) WatchDirs() []string { return []string{filepath.Dir(o.db)} }
+// are what signal new activity. Watch only the directory itself: it also
+// holds snapshot/repos trees that are not usage logs.
+func (o *Opencode) WatchDirs() []watch.Target { return []watch.Target{{Path: filepath.Dir(o.db)}} }
 
 // Legacy schema (until ~Oct 2026): one row per message in `message`.
 const opencodeLegacy = `SELECT id, session_id,

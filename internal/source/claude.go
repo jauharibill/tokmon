@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jauharibill/tokmon/internal/model"
+	"github.com/jauharibill/tokmon/internal/watch"
 )
 
 // Claude reads Claude Code transcripts: ~/.claude/projects/**/*.jsonl
@@ -40,7 +41,7 @@ func (c *Claude) Units() ([]string, error) {
 
 func (c *Claude) Fingerprint(p string) (string, error) { return statFingerprint(p) }
 
-func (c *Claude) WatchDirs() []string { return []string{c.root} }
+func (c *Claude) WatchDirs() []watch.Target { return []watch.Target{{Path: c.root, Recurse: true}} }
 
 type claudeLine struct {
 	Type      string `json:"type"`

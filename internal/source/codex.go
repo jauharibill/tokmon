@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jauharibill/tokmon/internal/model"
+	"github.com/jauharibill/tokmon/internal/watch"
 )
 
 // Codex reads Codex CLI rollouts: ~/.codex/sessions/YYYY/MM/DD/*.jsonl and
@@ -46,7 +47,13 @@ func (c *Codex) Units() ([]string, error) {
 
 func (c *Codex) Fingerprint(p string) (string, error) { return statFingerprint(p) }
 
-func (c *Codex) WatchDirs() []string { return c.roots }
+func (c *Codex) WatchDirs() []watch.Target {
+	out := make([]watch.Target, len(c.roots))
+	for i, root := range c.roots {
+		out[i] = watch.Target{Path: root, Recurse: true}
+	}
+	return out
+}
 
 // OpenAI semantics: cached_input_tokens is a SUBSET of input_tokens, and
 // reasoning_output_tokens is a SUBSET of output_tokens.

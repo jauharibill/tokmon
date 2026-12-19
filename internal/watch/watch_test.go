@@ -86,3 +86,35 @@ func TestMissingRootPickedUpByWatch(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 }
+
+func TestTargetShallowDoesNotFollowSubdirs(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "heavy"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hits := make(chan struct{}, 16)
+	w, err := StartTargets([]Target{{Path: root}}, 30*time.Millisecond, func() { hits <- struct{}{} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Stop()
+
+	// Direct writes to the watched directory still report.
+	if err := os.WriteFile(filepath.Join(root, "state.db"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitHits(t, hits, 1)
+
+	// A subdirectory created under a shallow target is not added to the watch.
+	sub := filepath.Join(root, "heavy", "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	w.mu.Lock()
+	_, watched := w.dirs[sub]
+	w.mu.Unlock()
+	if watched {
+		t.Fatalf("shallow target watched new subdirectory %s", sub)
+	}
+}

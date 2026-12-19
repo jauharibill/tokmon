@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jauharibill/tokmon/internal/model"
+	"github.com/jauharibill/tokmon/internal/watch"
 )
 
 // Cline reads the Cline CLI session transcripts under
@@ -45,7 +46,7 @@ func (c *Cline) Units() ([]string, error) {
 
 func (c *Cline) Fingerprint(p string) (string, error) { return statFingerprint(p) }
 
-func (c *Cline) WatchDirs() []string { return []string{c.root} }
+func (c *Cline) WatchDirs() []watch.Target { return []watch.Target{{Path: c.root, Recurse: true}} }
 
 type clineMetrics struct {
 	InputTokens      int64   `json:"inputTokens"`

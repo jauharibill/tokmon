@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jauharibill/tokmon/internal/model"
+	"github.com/jauharibill/tokmon/internal/watch"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -53,7 +54,7 @@ func (d *Deepseek) Units() ([]string, error) {
 
 func (d *Deepseek) Fingerprint(p string) (string, error) { return statFingerprint(p) }
 
-func (d *Deepseek) WatchDirs() []string { return []string{d.root} }
+func (d *Deepseek) WatchDirs() []watch.Target { return []watch.Target{{Path: d.root, Recurse: true}} }
 
 type dshUsage struct {
 	InputTokens      int64 `json:"inputTokens"`

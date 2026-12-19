@@ -164,7 +164,7 @@ func newModel(a *app.App) Model {
 	// Watch the log directories so charts move while agents are writing,
 	// not only on the fallback tick.
 	if dirs := a.WatchDirs(); len(dirs) > 0 {
-		if w, err := watch.Start(dirs, activityQuiet, func() {
+		if w, err := watch.StartTargets(dirs, activityQuiet, func() {
 			select {
 			case m.activity <- struct{}{}:
 			default:
@@ -285,7 +285,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.watcher != nil {
 			// Roots created since startup (a tool installed mid-session) join
 			// the watch here; it does nothing for known ones.
-			m.watcher.Watch(m.a.WatchDirs())
+			m.watcher.WatchTargets(m.a.WatchDirs())
 		}
 		if m.loading {
 			return m, tick()

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jauharibill/tokmon/internal/model"
+	"github.com/jauharibill/tokmon/internal/watch"
 )
 
 // PiLike reads pi and omp sessions, which share one format (omp is a fork of
@@ -53,7 +54,7 @@ func (p *PiLike) Units() ([]string, error) {
 
 func (p *PiLike) Fingerprint(path string) (string, error) { return statFingerprint(path) }
 
-func (p *PiLike) WatchDirs() []string { return []string{p.root} }
+func (p *PiLike) WatchDirs() []watch.Target { return []watch.Target{{Path: p.root, Recurse: true}} }
 
 // usage is the provider-neutral block pi/omp write per assistant message:
 // totalTokens = input + output + cacheRead + cacheWrite. Reasoning tokens, if

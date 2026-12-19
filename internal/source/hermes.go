@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jauharibill/tokmon/internal/model"
+	"github.com/jauharibill/tokmon/internal/watch"
 )
 
 // Hermes reads the Hermes agent's SQLite state databases
@@ -43,9 +44,18 @@ func (h *Hermes) Units() ([]string, error) {
 
 func (h *Hermes) Fingerprint(p string) (string, error) { return statFingerprint(p, p+"-wal") }
 
-// WatchDirs is ~/.hermes: the watcher walks it recursively, covering the
-// default state.db as well as every profile directory under profiles/.
-func (h *Hermes) WatchDirs() []string { return []string{h.root} }
+// WatchDirs covers the default state.db and every profile directory without
+// recursing into ~/.hermes, which also holds tools, venvs and node_modules.
+func (h *Hermes) WatchDirs() []watch.Target {
+	out := []watch.Target{{Path: h.root}}
+	profiles, _ := filepath.Glob(filepath.Join(h.root, "profiles", "*"))
+	for _, p := range profiles {
+		if st, err := os.Stat(p); err == nil && st.IsDir() {
+			out = append(out, watch.Target{Path: p})
+		}
+	}
+	return out
+}
 
 // hermesQuery reads one row per (session, model, billing provider/base URL,
 // mode, task). The

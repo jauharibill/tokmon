@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/jauharibill/tokmon/internal/model"
+	"github.com/jauharibill/tokmon/internal/watch"
 )
 
 // Result is what one log unit (a file, or a database) yields.
@@ -33,7 +34,7 @@ type Watchable interface {
 	// WatchDirs returns directories whose changes indicate new log units or
 	// new lines in existing ones. Directories that do not exist yet are
 	// allowed (the tool may not be installed or may have run nowhere yet).
-	WatchDirs() []string
+	WatchDirs() []watch.Target
 }
 
 // All returns every built-in source rooted at home.

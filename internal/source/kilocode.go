@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jauharibill/tokmon/internal/model"
+	"github.com/jauharibill/tokmon/internal/watch"
 )
 
 // Kilo reads the Kilo Code CLI SQLite store
@@ -37,7 +38,7 @@ func (k *Kilo) Units() ([]string, error) {
 
 func (k *Kilo) Fingerprint(p string) (string, error) { return statFingerprint(p, p+"-wal") }
 
-func (k *Kilo) WatchDirs() []string { return []string{filepath.Dir(k.db)} }
+func (k *Kilo) WatchDirs() []watch.Target { return []watch.Target{{Path: filepath.Dir(k.db)}} }
 
 // Legacy Kilo schema: one row per message in `message`; session.directory
 // holds the project root (data.path.cwd is a fallback).

@@ -12,53 +12,91 @@ import (
 	"github.com/fsnotify/fsnotify"
 )
 
+// Target is a directory to watch. Recurse follows existing and newly created
+// subdirectories; false watches only Path itself (cheap for directories that
+// also hold large unrelated trees, such as a tool's data directory).
+type Target struct {
+	Path    string
+	Recurse bool
+}
+
 // Watcher calls onChange once per burst of changes under its roots, after a
 // quiet period: sustained writing becomes one call per quiet interval. It
-// follows subdirectories created while watching. Safe for concurrent use.
+// follows subdirectories created while watching recursive targets. Safe for
+// concurrent use.
 type Watcher struct {
 	fw       *fsnotify.Watcher
 	quiet    time.Duration
 	onChange func()
 
-	mu       sync.Mutex
-	roots    map[string]bool // roots passed to Watch, so it costs nothing to re-offer them
-	dirs     map[string]bool // directories currently watched
-	done     chan struct{}
-	stopOnce sync.Once
+	mu        sync.Mutex
+	roots     map[Target]bool // roots passed to Watch, so it costs nothing to re-offer them
+	dirs      map[string]bool // directories currently watched
+	recursive map[string]bool // watched directories whose new subdirectories are followed
+	done      chan struct{}
+	stopOnce  sync.Once
 }
 
 // Start watches dirs recursively and runs a background goroutine that calls
 // onChange. Roots that do not exist yet are skipped; call Watch again to pick
 // them up later. Stop ends the goroutine.
 func Start(dirs []string, quiet time.Duration, onChange func()) (*Watcher, error) {
+	targets := make([]Target, len(dirs))
+	for i, d := range dirs {
+		targets[i] = Target{Path: d, Recurse: true}
+	}
+	return StartTargets(targets, quiet, onChange)
+}
+
+// StartTargets is Start with per-directory recursion control.
+func StartTargets(targets []Target, quiet time.Duration, onChange func()) (*Watcher, error) {
 	fw, err := fsnotify.NewWatcher()
 	if err != nil {
 		return nil, err
 	}
 	w := &Watcher{
-		fw:       fw,
-		quiet:    quiet,
-		onChange: onChange,
-		roots:    map[string]bool{},
-		dirs:     map[string]bool{},
-		done:     make(chan struct{}),
+		fw:        fw,
+		quiet:     quiet,
+		onChange:  onChange,
+		roots:     map[Target]bool{},
+		dirs:      map[string]bool{},
+		recursive: map[string]bool{},
+		done:      make(chan struct{}),
 	}
-	w.Watch(dirs)
+	w.WatchTargets(targets)
 	go w.loop()
 	return w, nil
 }
 
-// Watch adds roots (and their subdirectories) that are not being watched yet.
+// Watch adds dirs (and their subdirectories) that are not being watched yet.
 // It is cheap to call repeatedly with the same list; a root that did not exist
 // is retried on the next call instead of being marked as registered.
 func (w *Watcher) Watch(dirs []string) {
-	for _, d := range dirs {
+	targets := make([]Target, len(dirs))
+	for i, d := range dirs {
+		targets[i] = Target{Path: d, Recurse: true}
+	}
+	w.WatchTargets(targets)
+}
+
+// WatchTargets adds targets that are not being watched yet.
+func (w *Watcher) WatchTargets(targets []Target) {
+	for _, t := range targets {
 		w.mu.Lock()
-		fresh := !w.roots[d]
+		fresh := !w.roots[t]
 		w.mu.Unlock()
-		if fresh && w.addTree(d) {
+		if !fresh {
+			continue
+		}
+		ok := false
+		if t.Recurse {
+			ok = w.addTree(t.Path)
+		} else {
+			ok = w.add(t.Path, false)
+		}
+		if ok {
 			w.mu.Lock()
-			w.roots[d] = true
+			w.roots[t] = true
 			w.mu.Unlock()
 		}
 	}
@@ -80,7 +118,7 @@ func (w *Watcher) addTree(root string) bool {
 		if err != nil {
 			return nil
 		}
-		if d.IsDir() && w.add(p) {
+		if d.IsDir() && w.add(p, true) {
 			ok = true
 		}
 		return nil
@@ -88,16 +126,22 @@ func (w *Watcher) addTree(root string) bool {
 	return ok
 }
 
-func (w *Watcher) add(p string) bool {
+func (w *Watcher) add(p string, recursive bool) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.dirs[p] {
+		if recursive {
+			w.recursive[p] = true
+		}
 		return true
 	}
 	if err := w.fw.Add(p); err != nil {
 		return false // vanished or not readable: the fallback poll still finds its files
 	}
 	w.dirs[p] = true
+	if recursive {
+		w.recursive[p] = true
+	}
 	return true
 }
 
@@ -132,7 +176,12 @@ func (w *Watcher) handle(ev fsnotify.Event) {
 		return
 	}
 	if st, err := os.Stat(ev.Name); err == nil && st.IsDir() {
-		w.addTree(ev.Name) // new subdirectory: follow it from now on
+		w.mu.Lock()
+		recursive := w.recursive[filepath.Dir(ev.Name)]
+		w.mu.Unlock()
+		if recursive {
+			w.addTree(ev.Name) // new subdirectory: follow it from now on
+		}
 	}
 }
 

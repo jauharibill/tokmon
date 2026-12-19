@@ -18,6 +18,7 @@ import (
 	"github.com/jauharibill/tokmon/internal/pricing"
 	"github.com/jauharibill/tokmon/internal/source"
 	"github.com/jauharibill/tokmon/internal/store"
+	"github.com/jauharibill/tokmon/internal/watch"
 )
 
 // Options are command-line settings.
@@ -396,15 +397,15 @@ func (a *App) ReloadPrices() {
 // WatchDirs returns the existing directories whose changes indicate new usage
 // for the enabled sources (see source.Watchable). Callers may re-ask on a
 // timer to pick up roots that were created after the first answer.
-func (a *App) WatchDirs() []string {
-	var out []string
+func (a *App) WatchDirs() []watch.Target {
+	var out []watch.Target
 	for _, s := range source.All(a.home) {
 		w, ok := s.(source.Watchable)
 		if !ok || !a.SourceEnabled(s.Name()) {
 			continue
 		}
 		for _, d := range w.WatchDirs() {
-			if st, err := os.Stat(d); err == nil && st.IsDir() && !slices.Contains(out, d) {
+			if st, err := os.Stat(d.Path); err == nil && st.IsDir() && !slices.Contains(out, d) {
 				out = append(out, d)
 			}
 		}
