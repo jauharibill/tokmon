@@ -47,7 +47,7 @@ func TestVideos(t *testing.T) {
 
 	a := app.New(app.Options{NoCache: true})
 	oldV := version.Version
-	version.Version = "v0.10.1" // a release build, up to date (no network in tests)
+	version.Version = "v0.10.2" // a release build, up to date (no network in tests)
 	defer func() { version.Version = oldV }()
 	nm := newModel(a)
 	nm.upd.st = update.State{Latest: version.Version, CheckedAt: now}
