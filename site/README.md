@@ -29,7 +29,12 @@ Landing page for tokmon. It is static HTML and CSS plus one small script (`copy.
 Update the content:
 1. `sh site/build.sh`.
 2. copy `site/dist/.` to a unique temp folder on the server.
-3. `sudo install -m 644` each file into `/var/www/tokmon`. Keep backups in
-   `/var/backups/tokmon/`.
+3. `sudo rsync -a --delete --exclude /deb /tmp/tokmon-deploy-<ts>/ /var/www/tokmon/`.
+   Keep backups in `/var/backups/tokmon/`.
+
+The apt repository lives at `/var/www/tokmon/deb` and is published separately
+(`rsync -az --delete dist/apt/ …:/tmp/tokmon-apt-<ts>/`, then `sudo rsync -a
+--delete` into `/var/www/tokmon/deb/`). Always pass `--exclude /deb` when
+deploying the site or the apt repository is deleted.
 
 Content changes don't need an nginx reload.

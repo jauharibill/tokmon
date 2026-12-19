@@ -36,7 +36,8 @@ command -v tokmon && tokmon version
   and Hermes, and is preinstalled on macOS. If it is missing, tokmon still works for
   the file-based sources.
 - **tokmon already installed?** Update it the same way it was installed. If the path from
-  `command -v tokmon` is inside `brew --prefix`, use route A; otherwise use route B.
+  `command -v tokmon` is inside `brew --prefix`, use route A; if `/var/lib/dpkg/info/tokmon.list`
+  exists, use `sudo apt update && sudo apt install --only-upgrade tokmon`; otherwise use route B.
 
 ## 2. Install
 
