@@ -122,6 +122,7 @@ type Model struct {
 	sortBy    int
 	detail    bool
 	stacked   bool // Charts tab: one stacked chart instead of a panel per provider
+	metric    int  // graph metric: 0 = cost (USD), 1 = total tokens
 	dayCur    int  // Charts tab: selected day, counted back from today
 	hourCur   int  // Charts tab: selected hour, counted back from now
 
@@ -469,6 +470,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.provIdx = (m.provIdx + 1) % len(m.providers)
 			m.rebuildCalls()
 			return m, nil
+		case "T":
+			m.metric = (m.metric + 1) % 2
+			m.toast, m.toastAt = "chart metric: "+metricName(m.metric), time.Now()
+			return m, nil
 		case "u":
 			if !m.loading {
 				m.loading = true
@@ -610,7 +615,7 @@ func (m Model) viewFooter() string {
 		if m.stacked {
 			mode = "stacked"
 		}
-		keys = "←→ bar · [ ] hour · t now · v view:" + mode + " · " + keys
+		keys = "←→ bar · [ ] hour · t now · T metric:" + metricName(m.metric) + " · v view:" + mode + " · " + keys
 	}
 	if m.tab == tabCalls {
 		keys = "↑↓ move · / filter · s sort:" + sortNames[m.sortBy] + " · enter detail · esc clear · " + keys
@@ -795,6 +800,14 @@ func errPart(err error, prefix string) string {
 	return strings.Join(keep, " · ")
 }
 
+// metricName is the graph metric: 0 = cost (USD), 1 = total tokens.
+func metricName(i int) string {
+	if i == 0 {
+		return "cost"
+	}
+	return "tokens"
+}
+
 func (m Model) chartOrder() []string {
 	if p := m.provider(); p != "" {
 		return []string{p}
@@ -844,6 +857,7 @@ type period struct {
 	span     string // "last hour", "last 24 hours", "last 7 days", "all time, since 01 Oct 2026"
 	now      time.Time
 	pulse    int
+	metric   int // 0 = cost (USD), 1 = total tokens
 }
 
 // firstEvent is the time of the earliest loaded event (zero when none).
@@ -857,7 +871,7 @@ func (m Model) firstEvent() time.Time {
 // costPeriod buckets evs for the selected range so it fits in plot columns.
 func (m Model) costPeriod(evs []model.UsageEvent, now time.Time, plot int) period {
 	ap := agg.NewPeriod(ranges[m.rangeIdx].name, evs, m.firstEvent(), now, plot)
-	p := period{bs: ap.Buckets, interval: ap.Interval, unitName: ap.Unit(), k: ap.K, span: ap.Span, now: now, pulse: m.pulse}
+	p := period{bs: ap.Buckets, interval: ap.Interval, unitName: ap.Unit(), k: ap.K, span: ap.Span, now: now, pulse: m.pulse, metric: m.metric}
 	c := len(p.bs)
 	if c*2-1 <= plot {
 		p.gap = 1
@@ -883,22 +897,43 @@ func (p period) unit() string {
 	return fmt.Sprintf("%d days", p.k)
 }
 
-func (p period) title() string { return "Cost per " + p.unit() }
+func (p period) title() string {
+	if p.metric == 1 {
+		return "Tokens per " + p.unit()
+	}
+	return "Cost per " + p.unit()
+}
 
 func (p period) caption() string {
+	y := "USD"
+	if p.metric == 1 {
+		y = "tokens"
+	}
 	if p.subDay() {
-		return "Y: USD · X: " + p.unit() + ", " + p.span
+		return "Y: " + y + " · X: " + p.unit() + ", " + p.span
 	}
 	if p.k > 1 {
-		return fmt.Sprintf("Y: USD · X: date (each bar = %d days), %s", p.k, p.span)
+		return fmt.Sprintf("Y: %s · X: date (each bar = %d days), %s", y, p.k, p.span)
 	}
-	return "Y: USD · X: date, " + p.span
+	return "Y: " + y + " · X: date, " + p.span
 }
 
 func (p period) chart(order []string, height, selected int) chartSpec {
 	cols := make([]map[string]float64, len(p.bs))
 	for i, b := range p.bs {
-		cols[i] = b.Cost
+		if p.metric != 1 {
+			cols[i] = b.Cost
+			continue
+		}
+		c := make(map[string]float64, len(b.Tokens))
+		for pr, v := range b.Tokens {
+			c[pr] = float64(v)
+		}
+		cols[i] = c
+	}
+	yfmt := format.USDCompact
+	if p.metric == 1 {
+		yfmt = format.Compact
 	}
 	lab := func(i int) string { return p.bs[i].Start.Format("02 Jan") }
 	ln := 6
@@ -907,15 +942,31 @@ func (p period) chart(order []string, height, selected int) chartSpec {
 	}
 	return chartSpec{
 		cols: cols, order: order, height: height, colW: p.colW, gap: p.gap,
-		yfmt: format.USDCompact, vfmt: format.USDCompact, selected: selected,
+		yfmt: yfmt, vfmt: yfmt, selected: selected,
 		xlabels: labelEvery(len(p.bs), p.colW, p.gap, ln, lab), pulse: p.pulse,
 	}
+}
+
+// barTotal is one bucket's value in the chart's metric.
+func (p period) barTotal(b agg.Bucket) float64 {
+	if p.metric == 1 {
+		return float64(b.TotalToken)
+	}
+	return b.TotalCost
+}
+
+// fmtTotal renders a total in the chart's metric.
+func (p period) fmtTotal(v float64) string {
+	if p.metric == 1 {
+		return format.Tokens(int64(v))
+	}
+	return format.USD(v)
 }
 
 func (p period) total() float64 {
 	t := 0.0
 	for _, b := range p.bs {
-		t += b.TotalCost
+		t += p.barTotal(b)
 	}
 	return t
 }
@@ -927,14 +978,14 @@ func (p period) summary() string {
 	}
 	peak := 0
 	for i, b := range p.bs {
-		if b.TotalCost > p.bs[peak].TotalCost {
+		if p.barTotal(b) > p.barTotal(p.bs[peak]) {
 			peak = i
 		}
 	}
-	s := dim.Render("total "+p.span+" ") + bold.Render(format.USD(p.total())) +
-		dim.Render(" · avg per "+p.unit()+" ") + bold.Render(format.USD(p.total()/float64(len(p.bs))))
-	if p.bs[peak].TotalCost > 0 {
-		s += dim.Render(" · peak ") + bold.Render(p.label(peak)+" "+format.USD(p.bs[peak].TotalCost))
+	s := dim.Render("total "+p.span+" ") + bold.Render(p.fmtTotal(p.total())) +
+		dim.Render(" · avg per "+p.unit()+" ") + bold.Render(p.fmtTotal(p.total()/float64(len(p.bs))))
+	if p.barTotal(p.bs[peak]) > 0 {
+		s += dim.Render(" · peak ") + bold.Render(p.label(peak)+" "+p.fmtTotal(p.barTotal(p.bs[peak])))
 	}
 	return s
 }
@@ -965,8 +1016,12 @@ func (p period) readout(i int, order []string) string {
 			d += " (today)"
 		}
 	}
-	return markerStyle.Render("▶ ") + bold.Render(d) + "  " + bold.Render(format.USD(b.TotalCost)) + breakdown(b.Cost, order) +
-		dim.Render(fmt.Sprintf(" · %s tokens · %d calls", format.Tokens(b.TotalToken), b.TotalCalls))
+	lead := p.fmtTotal(p.barTotal(b))
+	extra := dim.Render(fmt.Sprintf(" · %s tokens · %d calls", format.Tokens(b.TotalToken), b.TotalCalls))
+	if p.metric == 1 {
+		extra = dim.Render(fmt.Sprintf(" · %s · %d calls", format.USD(b.TotalCost), b.TotalCalls))
+	}
+	return markerStyle.Render("▶ ") + bold.Render(d) + "  " + bold.Render(lead) + breakdown(b.Cost, order) + extra
 }
 
 // bucketReadout explains the selected sub-day bucket in words.
@@ -1149,7 +1204,7 @@ func (m Model) visibleBars() int {
 }
 
 func (m Model) chartsHint() string {
-	return dim.Render("←→ select bar · [ ] select hour · t back to now")
+	return dim.Render("←→ select bar · [ ] select hour · t back to now · T metric:" + metricName(m.metric))
 }
 
 func (m Model) viewChartsSplit() string {
@@ -1189,7 +1244,7 @@ func (m Model) viewChartsSplit() string {
 		}
 		rangeTot := agg.Sum(agg.Filter(evs, since, ""))
 		out.WriteString(providerStyle(p).Bold(true).Render(" ■ "+p) +
-			dim.Render("   "+cp.span+": ") + bold.Render(format.USD(cp.total())) +
+			dim.Render("   "+cp.span+": ") + bold.Render(cp.fmtTotal(cp.total())) +
 			dim.Render(fmt.Sprintf(" · %s tokens · %d calls", format.Tokens(rangeTot.Tokens()), rangeTot.Calls)) +
 			dim.Render("   last 24h: ") + bold.Render(format.Tokens(tok24)+" tokens") + "\n")
 

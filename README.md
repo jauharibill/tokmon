@@ -119,13 +119,14 @@ fallback poll), and only changed files are re-parsed (the cache is at
 so you can tell the chart is live even when nothing arrives.
 
 - **Overview**: cost cards (today, 7 days, month, all time), limit gauges, and cost per
-  minute/hour/day for the selected range.
+  minute/hour/day for the selected range (`T` shows tokens instead of cost).
 - **Calls**: a table of every call. `/` filters, `s` sorts by time, cost or tokens,
   `enter` shows details.
 - **Charts**: one panel per provider, each with its own scale. Each panel has tokens per
   hour over the last 24h and cost for the selected range. `←/→` selects a bar and `[`/`]`
   selects an hour; the ▶ line shows the exact cost, tokens and calls. `v` switches to a
-  single stacked chart.
+  single stacked chart. `T` (or the menu) switches the graphs between cost (USD) and
+  total tokens — handy for free-tier models, whose cost is always zero.
 - **Breakdown**: usage by model and by project.
 
 | Key | Action |
@@ -133,6 +134,7 @@ so you can tell the chart is live even when nothing arrives.
 | `1`–`4`, `tab` | switch tab |
 | `r` | range: `1h` (rolling last hour, per minute), `6h` (last 6 hours, per 5 minutes), `24h` (last 24 hours, per hour), `7d`, `30d`, `90d` (per day), `all` (from the first call, several days per bar if needed). The range in the header applies to every tab and chart; it starts at `30d`. |
 | `p` | provider filter |
+| `T` | chart metric: cost (USD) or total tokens |
 | `S` | switch sources on/off |
 | `U` | updates: check, install, restart (opens menu → Updates) |
 | `m` | menu |

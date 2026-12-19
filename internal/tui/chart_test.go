@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jauharibill/tokmon/internal/agg"
 	"github.com/jauharibill/tokmon/internal/format"
 )
 
@@ -32,6 +33,50 @@ func TestChartTicksAndLabels(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("chart missing %q:\n%s", want, out)
 		}
+	}
+}
+
+func TestPeriodMetric(t *testing.T) {
+	p := period{
+		bs: []agg.Bucket{
+			{Cost: map[string]float64{"x": 1.5}, TotalCost: 1.5, Tokens: map[string]int64{"x": 1_500_000}, TotalToken: 1_500_000},
+			{Cost: map[string]float64{"x": 0.5}, TotalCost: 0.5, Tokens: map[string]int64{"x": 500_000}, TotalToken: 500_000},
+		},
+		colW: 4, gap: 1, unitName: "day", metric: 1,
+	}
+	if got := p.title(); got != "Tokens per day" {
+		t.Errorf("title = %q, want Tokens per day", got)
+	}
+	if got := p.caption(); !strings.Contains(got, "Y: tokens") {
+		t.Errorf("caption = %q, want Y: tokens", got)
+	}
+	if got := p.fmtTotal(p.total()); got != format.Tokens(2_000_000) {
+		t.Errorf("total = %q, want %q", got, format.Tokens(2_000_000))
+	}
+	out := strings.Join(p.chart([]string{"x"}, 6, -1).render(), "\n")
+	if strings.Contains(out, "$") {
+		t.Errorf("tokens chart shows $:\n%s", out)
+	}
+	if !strings.Contains(out, "1.6M") || !strings.Contains(out, "800k") {
+		t.Errorf("tokens chart missing token ticks:\n%s", out)
+	}
+	ro := p.readout(0, []string{"x"})
+	if !strings.Contains(ro, format.Tokens(1_500_000)) || strings.Contains(ro, "tokens · ") {
+		t.Errorf("tokens readout wrong: %q", ro)
+	}
+
+	p.metric = 0
+	if got := p.title(); got != "Cost per day" {
+		t.Errorf("title = %q, want Cost per day", got)
+	}
+	if got := p.fmtTotal(p.total()); got != format.USD(2.0) {
+		t.Errorf("total = %q, want $2", got)
+	}
+}
+
+func TestMetricName(t *testing.T) {
+	if metricName(0) != "cost" || metricName(1) != "tokens" {
+		t.Fatal("metricName")
 	}
 }
 

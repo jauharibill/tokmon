@@ -59,6 +59,13 @@ func TestSnapshot(t *testing.T) {
 		}
 		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
 	}
+	// Metric toggle: the graphs show total tokens instead of cost.
+	for _, tb := range []rune{'1', '3'} {
+		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{tb}})
+		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'T'}})
+		fmt.Printf("=================== TAB %c metric tokens ===================\n%s\n", tb, m.View())
+		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'T'}})
+	}
 	// Menu, help and diagnostics (OAuth stays off: no keychain, no config write).
 	key := func(r rune) { m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}) }
 	key('1')

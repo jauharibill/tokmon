@@ -235,6 +235,15 @@ func menuItems() []menuItem {
 			},
 		},
 		{
+			label: "Chart metric",
+			value: func(m Model) string { return metricName(m.metric) },
+			hint:  "The graphs show cost (USD) or total tokens",
+			act: func(m *Model, dir int) tea.Cmd {
+				m.metric = (m.metric + 1) % 2
+				return nil
+			},
+		},
+		{
 			label: "Refresh now",
 			value: func(m Model) string { return "updated " + m.updated.Format("15:04:05") },
 			hint:  "Re-read logs and limits now (also on log activity, and every 5s)",
@@ -492,6 +501,7 @@ func (m Model) viewHelp() string {
 		{"[ ]", "select an hour in the tokens chart"},
 		{"t", "back to now"},
 		{"v", "per provider / stacked"},
+		{"T", "metric: cost / tokens"},
 		{"Updates", ""},
 		{"status", m.updateStatus()},
 		{"enter", "on Updates: check now · install the new release · restart into it"},
