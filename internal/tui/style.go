@@ -25,6 +25,11 @@ var (
 		"pi":          lipgloss.Color("#B07CF0"),
 		"omp":         lipgloss.Color("#3CC6C6"),
 		"copilot":     lipgloss.Color("#E86A9A"),
+		"hermes":      lipgloss.Color("#E8C547"),
+		"kilocode":    lipgloss.Color("#F2A33C"),
+		"cline":       lipgloss.Color("#5BC0EB"),
+		"qwen":        lipgloss.Color("#9B8CFF"),
+		"deepseek":    lipgloss.Color("#5A7DFF"),
 	}
 )
 

@@ -23,7 +23,7 @@ func TestToggleSourceFromMenu(t *testing.T) {
 	if a.SourceEnabled("codex") {
 		t.Fatal("codex still on after toggle")
 	}
-	if v := m.View(); !strings.Contains(v, "sources 5/6") || !strings.Contains(v, "○ off") {
+	if v := m.View(); !strings.Contains(v, "sources 10/11") || !strings.Contains(v, "○ off") {
 		t.Fatalf("header/menu do not show codex off:\n%s", v)
 	}
 	b, err := os.ReadFile(filepath.Join(home, ".config", "tokmon", "config.json"))

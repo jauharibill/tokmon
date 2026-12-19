@@ -45,6 +45,11 @@ func All(home string) []Source {
 		NewPi(home),
 		NewOmp(home),
 		NewCopilot(home),
+		NewHermes(home),
+		NewKilo(home),
+		NewCline(home),
+		NewQwen(home),
+		NewDeepseek(home),
 	}
 }
 
@@ -56,9 +61,13 @@ func eachLine(path string, fn func([]byte)) error {
 		return err
 	}
 	defer f.Close()
-	r := bufio.NewReaderSize(f, 1<<20)
+	return eachLineReader(f, fn)
+}
+
+func eachLineReader(r io.Reader, fn func([]byte)) error {
+	br := bufio.NewReaderSize(r, 1<<20)
 	for {
-		line, err := r.ReadBytes('\n')
+		line, err := br.ReadBytes('\n')
 		if len(line) > 0 {
 			fn(line)
 		}

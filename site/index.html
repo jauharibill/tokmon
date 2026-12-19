@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>tokmon: AI token usage, cost and limits in your terminal</title>
-<meta name="description" content="Terminal dashboard for Claude Code, Codex, opencode, pi, omp and Copilot CLI usage: cost per call, charts and limits from local logs. Includes an MCP server for agents.">
+<meta name="description" content="Terminal dashboard for Claude Code, Codex, opencode, pi, omp, Copilot CLI, Hermes, Kilo Code, Cline, Qwen Code and DeepSeek Harness usage: cost per call, charts and limits from local logs. Includes an MCP server for agents.">
 <link rel="canonical" href="https://tokmon.bill.web.id/">
 <meta name="theme-color" content="#15171C">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="tokmon">
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="tokmon: AI token usage, cost and limits in your terminal">
-<meta property="og:description" content="Cost per call, charts and limits for Claude Code, Codex, opencode, pi, omp and Copilot CLI, read from local logs. Agents can install it and query it over MCP.">
+<meta property="og:description" content="Cost per call, charts and limits for Claude Code, Codex, opencode, pi, omp, Copilot CLI, Hermes, Kilo Code, Cline, Qwen Code and DeepSeek Harness, read from local logs. Agents can install it and query it over MCP.">
 <meta property="og:url" content="https://tokmon.bill.web.id/">
 <meta property="og:image" content="https://tokmon.bill.web.id/assets/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -28,13 +28,13 @@
  "@type": "SoftwareApplication",
  "name": "tokmon",
  "alternateName": "jauharibill/tokmon",
- "description": "Terminal dashboard and MCP server for AI token usage, cost per call and usage limits of Claude Code, Codex, opencode, pi, omp and Copilot CLI, read from local logs.",
+ "description": "Terminal dashboard and MCP server for AI token usage, cost per call and usage limits of Claude Code, Codex, opencode, pi, omp, Copilot CLI, Hermes, Kilo Code, Cline, Qwen Code and DeepSeek Harness, read from local logs.",
  "url": "https://tokmon.bill.web.id/",
  "applicationCategory": "DeveloperApplication",
  "applicationSubCategory": "Command-line tool",
  "operatingSystem": "macOS, Linux",
- "softwareVersion": "0.7.1",
- "keywords": "token usage, AI cost, Claude Code, Codex, opencode, Copilot CLI, usage limits, MCP server, TUI",
+ "softwareVersion": "0.8.0",
+ "keywords": "token usage, AI cost, Claude Code, Codex, opencode, Copilot CLI, Hermes, Kilo Code, Cline, Qwen Code, DeepSeek Harness, usage limits, MCP server, TUI",
  "license": "https://opensource.org/licenses/MIT",
  "isAccessibleForFree": true,
  "offers": {
@@ -73,7 +73,7 @@
 <main id="main">
   <section class="hero">
     <div class="hero-text">
-      <p class="eyebrow">Claude Code · Codex CLI · opencode · pi · omp · Copilot CLI</p>
+      <p class="eyebrow">Claude Code · Codex CLI · opencode · pi · omp · Copilot CLI · Hermes · Kilo Code · Cline · Qwen Code · DeepSeek Harness</p>
       <h1>Monitor your AI usage in realtime</h1>
       <p class="lede">tokmon is a terminal dashboard for token usage, cost per call, charts and
         usage limits. It reads the logs these tools already write on your machine. You don't
@@ -81,7 +81,7 @@
       <p class="cta">
         <a class="btn primary" href="#install">Install</a>
         <a class="btn" href="https://github.com/jauharibill/tokmon">GitHub</a>
-        <a class="btn ghost" href="https://github.com/jauharibill/tokmon/releases/latest">v0.7.1 · MIT</a>
+        <a class="btn ghost" href="https://github.com/jauharibill/tokmon/releases/latest">v0.8.0 · MIT</a>
       </p>
     </div>
 
@@ -148,6 +148,11 @@
           <tr><td><span class="dot pi"></span>pi</td><td><code>~/.pi/agent/sessions/**/*.jsonl</code></td><td>Assistant messages with token counts and the cost pi computes itself</td></tr>
           <tr><td><span class="dot omp"></span>omp</td><td><code>~/.omp/agent/sessions/**/*.jsonl</code></td><td>The same session format as pi (omp is a fork)</td></tr>
           <tr><td><span class="dot cp"></span>Copilot CLI</td><td><code>~/.copilot/session-store.db</code></td><td>One row per model call, read-only through <code>sqlite3</code></td></tr>
+          <tr><td><span class="dot hm"></span>Hermes</td><td><code>~/.hermes/state.db</code>, <code>~/.hermes/profiles/*/state.db</code></td><td>Per-session, per-model usage rows, read-only through <code>sqlite3</code></td></tr>
+          <tr><td><span class="dot kl"></span>Kilo Code</td><td><code>~/.local/share/kilo/kilo.db</code></td><td>Assistant messages, read-only through <code>sqlite3</code></td></tr>
+          <tr><td><span class="dot cl"></span>Cline</td><td><code>~/.cline/data/sessions/*/*.messages.json</code></td><td>Assistant messages with per-call token metrics</td></tr>
+          <tr><td><span class="dot qw"></span>Qwen Code</td><td><code>~/.qwen/usage/token-usage-*.jsonl</code></td><td>One record per API response; falls back to session usage history</td></tr>
+          <tr><td><span class="dot ds"></span>DeepSeek Harness</td><td><code>~/.dsh/sessions/*/*/session.v4.jsonl.zstd</code></td><td>Assistant message usage in zstd-compressed session logs</td></tr>
         </tbody>
       </table>
     </div>

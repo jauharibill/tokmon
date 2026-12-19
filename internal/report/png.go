@@ -41,6 +41,11 @@ var (
 		"pi":          hex("#B07CF0"),
 		"omp":         hex("#3CC6C6"),
 		"copilot":     hex("#E86A9A"),
+		"hermes":      hex("#E8C547"),
+		"kilocode":    hex("#F2A33C"),
+		"cline":       hex("#5BC0EB"),
+		"qwen":        hex("#9B8CFF"),
+		"deepseek":    hex("#5A7DFF"),
 	}
 	fallbackCols = []color.RGBA{hex("#B07CF0"), hex("#E0A030"), hex("#3CC6C6"), hex("#E86A9A")}
 )

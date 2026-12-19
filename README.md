@@ -1,4 +1,4 @@
-# tokmon: AI token usage, cost and limits dashboard for Claude Code, Codex and opencode
+# tokmon: AI token usage, cost and limits dashboard for Claude Code, Codex, opencode and more
 
 [![Release](https://img.shields.io/github/v/release/jauharibill/tokmon)](https://github.com/jauharibill/tokmon/releases/latest)
 [![Homebrew](https://img.shields.io/badge/homebrew-jauharibill%2Ftap%2Ftokmon-orange)](https://github.com/jauharibill/homebrew-tap)
@@ -8,8 +8,9 @@
 [![Website](https://img.shields.io/badge/website-tokmon.bill.web.id-E3A57C)](https://tokmon.bill.web.id)
 
 A terminal dashboard for AI token usage: cost per call, usage charts and remaining
-usage limits for **Claude Code**, **Codex CLI**, **opencode**, **pi**, **omp** and
-**Copilot CLI**. It reads the logs those tools already write on your machine, so it
+usage limits for **Claude Code**, **Codex CLI**, **opencode**, **pi**, **omp**,
+**Copilot CLI**, **Hermes**, **Kilo Code**, **Cline**, **Qwen Code** and **DeepSeek
+Harness**. It reads the logs those tools already write on your machine, so it
 needs no API key and never uploads your usage. It only goes online for three things:
 - `tokmon prices update`, which downloads prices from GitHub;
 - the optional exact Claude limits, which call api.anthropic.com, and the optional
@@ -64,8 +65,8 @@ Prebuilt binaries for macOS and Linux (arm64, amd64) are on the
 [releases page](https://github.com/jauharibill/tokmon/releases/latest), with SHA-256
 checksums. `tokmon version` prints the installed version.
 
-Or from a clone: `go build -o bin/tokmon ./cmd/tokmon`. opencode and Copilot CLI support need
-the `sqlite3` CLI, which is preinstalled on macOS.
+Or from a clone: `go build -o bin/tokmon ./cmd/tokmon`. opencode, Copilot CLI, Kilo Code
+and Hermes support need the `sqlite3` CLI, which is preinstalled on macOS.
 
 | Source | Location | What is read |
 |---|---|---|
@@ -75,8 +76,13 @@ the `sqlite3` CLI, which is preinstalled on macOS.
 | pi | `~/.pi/agent/sessions/**/*.jsonl` | assistant messages, each with its token counts and the cost pi computes itself |
 | omp | `~/.omp/agent/sessions/**/*.jsonl` | the same session format as pi (omp is a fork) |
 | Copilot CLI | `~/.copilot/session-store.db` | one row per model call in `assistant_usage_events` (via `sqlite3 -readonly`) |
+| Hermes | `~/.hermes/state.db` and `~/.hermes/profiles/*/state.db` | `session_model_usage` rows per session and model (via `sqlite3 -readonly`) |
+| Kilo Code | `~/.local/share/kilo/kilo.db` | assistant messages in `message` / `session_message` (via `sqlite3 -readonly`) |
+| Cline | `~/.cline/data/sessions/*/*.messages.json` | assistant messages with per-call token metrics |
+| Qwen Code | `~/.qwen/usage/token-usage-*.jsonl` | one record per API response (falls back to `usage_record.jsonl` or chat transcripts) |
+| DeepSeek Harness | `~/.dsh/sessions/*/*/session.v4.jsonl.zstd` | assistant message usage in zstd-compressed session logs |
 
-Gemini CLI, Qwen Code and Qoder are not included: their local logs carry no token data.
+Gemini CLI and Qoder are not included: their local logs carry no token data.
 `tokmon doctor` says so for the ones it finds on your machine.
 
 ## Usage
@@ -180,7 +186,7 @@ scanned, but its cached data is kept, so switching it back on is instant.
 ```bash
 tokmon sources                      # show which are on
 tokmon sources off codex            # saved to ~/.config/tokmon/config.json
-tokmon sources on claude opencode   # names: claude, codex, opencode, pi, omp, copilot, all
+tokmon sources on claude opencode   # names: claude, codex, opencode, pi, omp, copilot, hermes, kilocode, cline, qwen, deepseek, all
 tokmon sources toggle opencode
 tokmon --sources claude,opencode    # this run only, nothing saved
 ```
@@ -228,8 +234,8 @@ percentages Claude Code shows, turn on `m` → Claude limits (see [Limits](#limi
 Codex 5-hour and weekly limits are read exactly from its logs.
 
 **Does tokmon need an API key or upload my usage?**
-No. It reads the logs Claude Code, Codex CLI, opencode, pi, omp and Copilot CLI
-already write on your machine. The only network calls are listed at the top of
+No. It reads the logs Claude Code, Codex CLI, opencode, pi, omp, Copilot CLI, Hermes,
+Kilo Code, Cline, Qwen Code and DeepSeek Harness already write on your machine. The only network calls are listed at the top of
 this README, and each can be turned off.
 
 **My bill is lower than the cost tokmon shows. Why?**
@@ -257,13 +263,14 @@ with `brew install jauharibill/tap/tokmon` or
   1.25×, 1-hour cache write 2×, fast mode 2×.
 - **Models without a price**, such as router aliases like `frontier`, show as `?` and
   are **excluded** from totals. Exports list them. Models named `*-free` or `:free`
-  cost $0. For opencode, pi and omp, the cost the tool reports itself is used when it is
-  above 0. Copilot CLI's own figure is in credits (nano AIU), not USD, so list prices
-  are applied instead.
+  cost $0. For opencode, pi, omp, Kilo Code, Cline and Hermes, the cost the tool reports
+  itself is used when it is above 0. Copilot CLI's own figure is in credits (nano AIU),
+  not USD, so list prices are applied instead.
 - **Token semantics differ by tool.**
-  - Claude, opencode, pi and omp report `input` without cache.
-  - Codex and Copilot (OpenAI semantics) include cached tokens in `input`, and
-    reasoning tokens in `output`.
+  - Claude, opencode, pi, omp, Kilo Code, Hermes and DeepSeek Harness report `input`
+    without cache.
+  - Codex, Copilot, Cline and Qwen (OpenAI/Gemini semantics) include cached tokens in
+    `input`, and reasoning tokens in `output`.
   - tokmon normalises all of these into separate, non-overlapping fields, so nothing
     is counted twice.
 

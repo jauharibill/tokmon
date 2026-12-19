@@ -2,7 +2,8 @@
 
 You are an AI coding agent. The user asked you to install **tokmon**, a terminal
 dashboard for AI token usage, cost and limits. It covers Claude Code, Codex CLI,
-opencode, pi, omp and Copilot CLI, and works from the logs those tools write locally.
+opencode, pi, omp, Copilot CLI, Hermes, Kilo Code, Cline, Qwen Code and DeepSeek
+Harness, and works from the logs those tools write locally.
 
 Follow these steps in order. Run the commands yourself and read their output.
 
@@ -31,8 +32,9 @@ command -v tokmon && tokmon version
 
 - **OS.** tokmon is tested on **macOS**. Linux builds and should work, but is not
   tested; say so to the user. Exact Claude limits (step 6) only work on macOS.
-- **sqlite3.** It is only needed to read opencode's database, and is preinstalled on
-  macOS. If it is missing, tokmon still works for Claude Code and Codex.
+- **sqlite3.** It is needed to read the databases of opencode, Copilot CLI, Kilo Code
+  and Hermes, and is preinstalled on macOS. If it is missing, tokmon still works for
+  the file-based sources.
 - **tokmon already installed?** Update it the same way it was installed. If the path from
   `command -v tokmon` is inside `brew --prefix`, use route A; otherwise use route B.
 
@@ -96,7 +98,7 @@ None of these commands touch the Keychain or the network.
 "$TOKMON" export --format text --range 24h       # usage of the last 24 hours as plain text
 ```
 
-The first command lists `claude-code`, `codex`, `opencode`, `pi`, `omp` and `copilot` with on/off. The second
+The first command lists `claude-code`, `codex`, `opencode`, `pi`, `omp`, `copilot`, `hermes`, `kilocode`, `cline`, `qwen` and `deepseek` with on/off. The second
 prints a summary starting with `tokmon · all providers · today`.
 
 Zero calls is fine if the user has not used those tools on this machine today. Try
@@ -189,6 +191,7 @@ Tell the user:
   3. Unregister it from each app (`claude mcp remove -s user tokmon`,
      `hermes mcp remove tokmon`, or delete the `tokmon` entry from the config file).
 - **tokmon only reads other tools' logs**, so uninstalling it never touches
-  Claude Code, Codex, opencode, pi, omp or Copilot CLI data.
+  Claude Code, Codex, opencode, pi, omp, Copilot CLI, Hermes, Kilo Code, Cline, Qwen
+  Code or DeepSeek Harness data.
 
 More: the MCP tutorial at https://github.com/jauharibill/tokmon/blob/main/docs/MCP.md.

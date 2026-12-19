@@ -86,9 +86,86 @@ func (a *App) diagnose(ctx context.Context, forceOAuth bool) []Check {
 	} else {
 		add("sources", "Copilot CLI", "ok", cpdb)
 	}
+	hermesDir := filepath.Join(home, ".hermes")
+	hermesDBs := []string{filepath.Join(hermesDir, "state.db")}
+	if m, _ := filepath.Glob(filepath.Join(hermesDir, "profiles", "*", "state.db")); len(m) > 0 {
+		hermesDBs = append(hermesDBs, m...)
+	}
+	hermesFound := 0
+	for _, p := range hermesDBs {
+		if _, err := os.Stat(p); err == nil {
+			hermesFound++
+		}
+	}
+	if off("hermes", "Hermes") {
+	} else if hermesFound == 0 {
+		add("sources", "Hermes", "warn", hermesDir+" state.db not found")
+	} else if _, err := exec.LookPath("sqlite3"); err != nil {
+		add("sources", "Hermes", "fail", "sqlite3 CLI not on PATH")
+	} else {
+		add("sources", "Hermes", "ok", fmt.Sprintf("%d state.db in %s", hermesFound, hermesDir))
+	}
+	kdb := filepath.Join(home, ".local", "share", "kilo", "kilo.db")
+	if off("kilocode", "Kilo Code") {
+	} else if _, err := os.Stat(kdb); err != nil {
+		add("sources", "Kilo Code", "warn", kdb+" not found")
+	} else if _, err := exec.LookPath("sqlite3"); err != nil {
+		add("sources", "Kilo Code", "fail", "sqlite3 CLI not on PATH")
+	} else {
+		add("sources", "Kilo Code", "ok", kdb)
+	}
+	countIf := func(dir string, match func(path string) bool) (int, error) {
+		n := 0
+		err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !d.IsDir() && match(p) {
+				n++
+			}
+			return nil
+		})
+		return n, err
+	}
+	clineDir := filepath.Join(home, ".cline", "data", "sessions")
+	if off("cline", "Cline") {
+	} else if n, err := countIf(clineDir, func(p string) bool {
+		return strings.HasSuffix(p, ".messages.json")
+	}); err != nil {
+		add("sources", "Cline", "warn", clineDir+" not found")
+	} else {
+		add("sources", "Cline", "ok", fmt.Sprintf("%d sessions in %s", n, clineDir))
+	}
+	qdir := filepath.Join(home, ".qwen")
+	if off("qwen", "Qwen Code") {
+	} else if tokenFiles, _ := filepath.Glob(filepath.Join(qdir, "usage", "token-usage-*.jsonl")); len(tokenFiles) > 0 {
+		add("sources", "Qwen Code", "ok", fmt.Sprintf("%d usage files in %s", len(tokenFiles), filepath.Join(qdir, "usage")))
+	} else if _, err := os.Stat(filepath.Join(qdir, "usage_record.jsonl")); err == nil {
+		add("sources", "Qwen Code", "ok", filepath.Join(qdir, "usage_record.jsonl"))
+	} else if n, err := countIf(filepath.Join(qdir, "projects"), func(p string) bool {
+		if filepath.Base(filepath.Dir(p)) != "chats" {
+			return false
+		}
+		return strings.HasSuffix(p, ".jsonl") ||
+			(strings.HasSuffix(p, ".json") && !strings.HasSuffix(p, ".runtime.json"))
+	}); err != nil {
+		add("sources", "Qwen Code", "warn", filepath.Join(qdir, "projects")+" not found")
+	} else {
+		add("sources", "Qwen Code", "ok", fmt.Sprintf("%d chats in %s", n, filepath.Join(qdir, "projects")))
+	}
+	dshDir := filepath.Join(home, ".dsh", "sessions")
+	if off("deepseek", "DeepSeek Harness") {
+	} else if n, err := countIf(dshDir, func(p string) bool {
+		b := filepath.Base(p)
+		return strings.HasPrefix(b, "session.") &&
+			(strings.HasSuffix(b, ".jsonl.zstd") || strings.HasSuffix(b, ".jsonl.zst") || strings.HasSuffix(b, ".jsonl"))
+	}); err != nil {
+		add("sources", "DeepSeek Harness", "warn", dshDir+" not found")
+	} else {
+		add("sources", "DeepSeek Harness", "ok", fmt.Sprintf("%d sessions in %s", n, dshDir))
+	}
 	// These tools keep logs, but no token counts, so they cannot be monitored.
 	for _, s := range []struct{ name, dir string }{
-		{"Qwen Code logs", filepath.Join(home, ".qwen")},
 		{"Qoder logs", filepath.Join(home, ".qoder")},
 	} {
 		if _, err := os.Stat(s.dir); err == nil {

@@ -18,6 +18,11 @@
   --pi: #B07CF0;
   --omp: #3CC6C6;
   --cp: #E86A9A;
+  --hm: #E8C547;
+  --kl: #F2A33C;
+  --cl: #5BC0EB;
+  --qw: #9B8CFF;
+  --ds: #5A7DFF;
   --ok: #4CAF7A;
   --mono: "Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --sans: "Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -149,6 +154,8 @@ td:first-child { white-space: nowrap; }
 .dot.cc { background: var(--cc); } .dot.cx { background: var(--cx); } .dot.oc { background: var(--oc); }
 .dot.pi { background: var(--pi); } .dot.omp { background: var(--omp); }
 .dot.cp { background: var(--cp); }
+.dot.hm { background: var(--hm); } .dot.kl { background: var(--kl); } .dot.cl { background: var(--cl); }
+.dot.qw { background: var(--qw); } .dot.ds { background: var(--ds); }
 
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 40px; margin: 0; }
 .facts div { border-left: 2px solid var(--line); padding-left: 16px; }

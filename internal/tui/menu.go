@@ -55,7 +55,7 @@ func cycle(i, n, dir int) int {
 	return ((i+dir)%n + n) % n
 }
 
-var sourceLabels = map[string]string{"claude-code": "Claude Code", "codex": "Codex", "opencode": "opencode", "pi": "pi", "omp": "omp", "copilot": "Copilot CLI"}
+var sourceLabels = map[string]string{"claude-code": "Claude Code", "codex": "Codex", "opencode": "opencode", "pi": "pi", "omp": "omp", "copilot": "Copilot CLI", "hermes": "Hermes", "kilocode": "Kilo Code", "cline": "Cline", "qwen": "Qwen Code", "deepseek": "DeepSeek Harness"}
 
 func sourceItem(name string) menuItem {
 	return menuItem{
@@ -126,6 +126,11 @@ func menuItems() []menuItem {
 		sourceItem("pi"),
 		sourceItem("omp"),
 		sourceItem("copilot"),
+		sourceItem("hermes"),
+		sourceItem("kilocode"),
+		sourceItem("cline"),
+		sourceItem("qwen"),
+		sourceItem("deepseek"),
 		{
 			label: "Claude limits",
 			value: func(m Model) string {
@@ -472,7 +477,7 @@ func (m Model) viewHelp() string {
 		{"1-4 / tab", "switch tab"},
 		{"r", "cycle range (today, 7d, 30d, 90d, all)"},
 		{"p", "cycle provider"},
-		{"S", "switch sources on/off (Claude Code, Codex, opencode, pi, omp, Copilot CLI)"},
+		{"S", "switch sources on/off (Claude Code, Codex, opencode, pi, omp, Copilot CLI, Hermes, Kilo Code, Cline, Qwen Code, DeepSeek)"},
 		{"U", "updates: check, install, restart (menu → Updates)"},
 		{"u", "refresh now"},
 		{"q", "quit"},

@@ -25,7 +25,7 @@ func TestParseSources(t *testing.T) {
 		t.Fatal("want error for unknown source")
 	}
 	a := &App{Opts: Options{Sources: []string{"opencode"}}}
-	if off := a.disabledList(); !slices.Equal(off, []string{"claude-code", "codex", "pi", "omp", "copilot"}) {
+	if off := a.disabledList(); !slices.Equal(off, []string{"claude-code", "codex", "pi", "omp", "copilot", "hermes", "kilocode", "cline", "qwen", "deepseek"}) {
 		t.Fatalf("disabledList %v", off)
 	}
 	// pi and omp are their own sources, and their spellings normalise.
