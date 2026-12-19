@@ -33,6 +33,12 @@ chart.
 | **Breakdown: by model and project** | **Menu (`m`)** |
 | ![Breakdown tab](docs/screenshots/breakdown.png) | ![Menu](docs/screenshots/menu.png) |
 
+Short demo GIFs, rendered from the same demo data:
+
+| Overview: ranges, live pulse, cost or tokens (`T`) | Charts: bar cursor, stacked view, cost or tokens |
+|---|---|
+| ![Overview demo](docs/demo/overview.gif) | ![Charts demo](docs/demo/charts.gif) |
+
 The image that `tokmon export --format png` writes, and that the MCP tool sends to
 agents and chat:
 
@@ -353,8 +359,12 @@ row per account, for example `claude-code (work) 5h`.
 go test ./...
 TOKMON_SNAPSHOT=1 go test ./internal/tui -run Snapshot -v                        # render every tab against your logs
 TOKMON_SCREENSHOTS=docs/screenshots go test ./internal/tui -run Screenshots -count=1   # README images from demo data
+TOKMON_VIDEOS=/tmp/tokmon-frames go test ./internal/tui -run Videos -count=1      # demo GIF frames (assemble with ffmpeg)
 TOKMON_DEMO_HOME=/tmp/demo go test ./internal/demo -run Write && HOME=/tmp/demo tokmon   # try tokmon on demo data
 ```
+
+The demo GIFs in `docs/demo/` come from the frames of `TestVideos`, assembled with
+ffmpeg (palettegen + paletteuse, 10 fps, 1000 px wide).
 
 The website lives in `site/` (static HTML/CSS, no JS); `sh site/build.sh` assembles it
 with `docs/install.md`, `docs/MCP.md` and the screenshots. Deploy notes: `site/README.md`.

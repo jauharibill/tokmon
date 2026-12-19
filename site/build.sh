@@ -13,6 +13,7 @@ command -v cwebp >/dev/null || { echo "cwebp is required (brew install webp)" >&
 for n in overview calls charts breakdown menu export-30d; do
   cwebp -quiet -lossless -z 9 "docs/screenshots/$n.png" -o "site/dist/assets/$n.webp"
 done
+cp docs/demo/overview.gif docs/demo/charts.gif site/dist/assets/
 cp docs/install.md site/dist/install.md
 cp docs/MCP.md site/dist/mcp.md
 if grep -n '—' site/dist/index.html; then echo "em dash in index.html" >&2; exit 1; fi
