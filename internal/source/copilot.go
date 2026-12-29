@@ -1,15 +1,14 @@
 package source
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"time"
 
 	"github.com/jauharibill/tokmon/internal/model"
+	"github.com/jauharibill/tokmon/internal/sqlite"
 	"github.com/jauharibill/tokmon/internal/watch"
 )
 
@@ -26,9 +25,6 @@ func (c *Copilot) Name() string { return "copilot" }
 
 func (c *Copilot) Units() ([]string, error) {
 	if _, err := os.Stat(c.db); err != nil {
-		return nil, nil
-	}
-	if _, err := exec.LookPath("sqlite3"); err != nil {
 		return nil, nil
 	}
 	return []string{c.db}, nil
@@ -64,26 +60,20 @@ type copilotRow struct {
 func (c *Copilot) Parse(p string) (Result, error) {
 	snap, cleanup, err := snapshotSQLite(p)
 	if err != nil {
-		return Result{}, fmt.Errorf("copilot sqlite3: %w", err)
+		return Result{}, fmt.Errorf("copilot sqlite: %w", err)
 	}
 	defer cleanup()
 	// Older Copilot CLI builds have no usage table yet.
-	tables, err := sqliteTables(snap)
+	tables, err := sqlite.Tables(snap)
 	if err != nil {
-		return Result{}, fmt.Errorf("copilot sqlite3: %w", err)
+		return Result{}, fmt.Errorf("copilot sqlite: %w", err)
 	}
 	if !tables["assistant_usage_events"] {
 		return Result{}, nil
 	}
-	out, err := exec.Command("sqlite3", "-readonly", "-json", "-cmd", ".timeout 5000", snap, copilotQuery).Output()
-	if err != nil {
-		return Result{}, fmt.Errorf("copilot sqlite3: %w", err)
-	}
 	var rows []copilotRow
-	if len(out) > 0 {
-		if err := json.Unmarshal(out, &rows); err != nil {
-			return Result{}, fmt.Errorf("copilot json: %w", err)
-		}
+	if err := sqlite.JSON(snap, copilotQuery, &rows); err != nil {
+		return Result{}, fmt.Errorf("copilot sqlite: %w", err)
 	}
 	var res Result
 	for _, r := range rows {

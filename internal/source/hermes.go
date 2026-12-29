@@ -1,16 +1,15 @@
 package source
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/jauharibill/tokmon/internal/model"
+	"github.com/jauharibill/tokmon/internal/sqlite"
 	"github.com/jauharibill/tokmon/internal/watch"
 )
 
@@ -30,9 +29,6 @@ func NewHermes(home string) *Hermes {
 func (h *Hermes) Name() string { return "hermes" }
 
 func (h *Hermes) Units() ([]string, error) {
-	if _, err := exec.LookPath("sqlite3"); err != nil {
-		return nil, nil
-	}
 	var out []string
 	if _, err := os.Stat(filepath.Join(h.root, "state.db")); err == nil {
 		out = append(out, filepath.Join(h.root, "state.db"))
@@ -111,12 +107,12 @@ func hermesProfile(root, p string) string {
 func (h *Hermes) Parse(p string) (Result, error) {
 	snap, cleanup, err := snapshotSQLite(p)
 	if err != nil {
-		return Result{}, fmt.Errorf("hermes sqlite3: %w", err)
+		return Result{}, fmt.Errorf("hermes sqlite: %w", err)
 	}
 	defer cleanup()
-	tables, err := sqliteTables(snap)
+	tables, err := sqlite.Tables(snap)
 	if err != nil {
-		return Result{}, fmt.Errorf("hermes sqlite3: %w", err)
+		return Result{}, fmt.Errorf("hermes sqlite: %w", err)
 	}
 	if !tables["session_model_usage"] {
 		return Result{}, nil // database from a Hermes without the usage table
@@ -126,15 +122,9 @@ func (h *Hermes) Parse(p string) (Result, error) {
 		q = strings.Replace(q, " LEFT JOIN sessions s ON s.id = u.session_id", "", 1)
 		q = strings.Replace(q, "COALESCE(s.cwd, '')", "''", 1)
 	}
-	out, err := exec.Command("sqlite3", "-readonly", "-json", snap, q).Output()
-	if err != nil {
-		return Result{}, fmt.Errorf("hermes sqlite3: %w", err)
-	}
 	var rows []hermesRow
-	if len(out) > 0 {
-		if err := json.Unmarshal(out, &rows); err != nil {
-			return Result{}, fmt.Errorf("hermes json: %w", err)
-		}
+	if err := sqlite.JSON(snap, q, &rows); err != nil {
+		return Result{}, fmt.Errorf("hermes sqlite: %w", err)
 	}
 	profile := hermesProfile(h.root, p)
 	var res Result

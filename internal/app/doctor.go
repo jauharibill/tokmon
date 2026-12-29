@@ -4,13 +4,14 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/jauharibill/tokmon/internal/accounts"
 	"github.com/jauharibill/tokmon/internal/limits"
+	"github.com/jauharibill/tokmon/internal/source"
+	"github.com/jauharibill/tokmon/internal/sqlite"
 	"github.com/jauharibill/tokmon/internal/store"
 )
 
@@ -68,24 +69,26 @@ func (a *App) diagnose(ctx context.Context, forceOAuth bool) []Check {
 			add("sources", s.name, "ok", fmt.Sprintf("%d files in %s", n, s.dir))
 		}
 	}
-	db := filepath.Join(home, ".local", "share", "opencode", "opencode.db")
-	if off("opencode", "opencode") {
-	} else if _, err := os.Stat(db); err != nil {
-		add("sources", "opencode", "warn", db+" not found")
-	} else if _, err := exec.LookPath("sqlite3"); err != nil {
-		add("sources", "opencode", "fail", "sqlite3 CLI not on PATH")
-	} else {
-		add("sources", "opencode", "ok", db)
+	// SQLite sources are read in-process; a database that exists but cannot
+	// be opened is a failure, not a silent zero.
+	sqliteCheck := func(src, name, path, missing string) {
+		if off(src, name) {
+			return
+		}
+		if _, err := os.Stat(path); err != nil {
+			add("sources", name, "warn", missing+" not found")
+			return
+		}
+		if _, err := sqlite.Tables(path); err != nil {
+			add("sources", name, "fail", "cannot read "+path+": "+err.Error())
+			return
+		}
+		add("sources", name, "ok", path)
 	}
+	oc := source.NewOpencode(home)
+	sqliteCheck("opencode", "opencode", oc.Path(), oc.Path())
 	cpdb := filepath.Join(home, ".copilot", "session-store.db")
-	if off("copilot", "Copilot CLI") {
-	} else if _, err := os.Stat(cpdb); err != nil {
-		add("sources", "Copilot CLI", "warn", cpdb+" not found")
-	} else if _, err := exec.LookPath("sqlite3"); err != nil {
-		add("sources", "Copilot CLI", "fail", "sqlite3 CLI not on PATH")
-	} else {
-		add("sources", "Copilot CLI", "ok", cpdb)
-	}
+	sqliteCheck("copilot", "Copilot CLI", cpdb, cpdb)
 	hermesDir := filepath.Join(home, ".hermes")
 	hermesDBs := []string{filepath.Join(hermesDir, "state.db")}
 	if m, _ := filepath.Glob(filepath.Join(hermesDir, "profiles", "*", "state.db")); len(m) > 0 {
@@ -100,20 +103,13 @@ func (a *App) diagnose(ctx context.Context, forceOAuth bool) []Check {
 	if off("hermes", "Hermes") {
 	} else if hermesFound == 0 {
 		add("sources", "Hermes", "warn", hermesDir+" state.db not found")
-	} else if _, err := exec.LookPath("sqlite3"); err != nil {
-		add("sources", "Hermes", "fail", "sqlite3 CLI not on PATH")
+	} else if _, err := sqlite.Tables(hermesDBs[0]); err != nil {
+		add("sources", "Hermes", "fail", "cannot read "+hermesDBs[0]+": "+err.Error())
 	} else {
 		add("sources", "Hermes", "ok", fmt.Sprintf("%d state.db in %s", hermesFound, hermesDir))
 	}
-	kdb := filepath.Join(home, ".local", "share", "kilo", "kilo.db")
-	if off("kilocode", "Kilo Code") {
-	} else if _, err := os.Stat(kdb); err != nil {
-		add("sources", "Kilo Code", "warn", kdb+" not found")
-	} else if _, err := exec.LookPath("sqlite3"); err != nil {
-		add("sources", "Kilo Code", "fail", "sqlite3 CLI not on PATH")
-	} else {
-		add("sources", "Kilo Code", "ok", kdb)
-	}
+	kc := source.NewKilo(home)
+	sqliteCheck("kilocode", "Kilo Code", kc.Path(), kc.Path())
 	countIf := func(dir string, match func(path string) bool) (int, error) {
 		n := 0
 		err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {

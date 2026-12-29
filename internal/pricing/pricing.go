@@ -44,7 +44,8 @@ const liteLLMURL = "https://raw.githubusercontent.com/BerriAI/litellm/main/model
 func CachePath() string {
 	dir, err := os.UserCacheDir()
 	if err != nil {
-		dir = filepath.Join(os.Getenv("HOME"), ".cache")
+		home, _ := os.UserHomeDir()
+		dir = filepath.Join(home, ".cache")
 	}
 	return filepath.Join(dir, "tokmon", "prices.json")
 }

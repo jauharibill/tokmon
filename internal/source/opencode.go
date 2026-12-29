@@ -1,33 +1,34 @@
 package source
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/jauharibill/tokmon/internal/model"
+	"github.com/jauharibill/tokmon/internal/sqlite"
 	"github.com/jauharibill/tokmon/internal/watch"
 )
 
-// Opencode reads opencode's SQLite store through the sqlite3 CLI in
-// read-only mode (no cgo/driver dependency, never writes the database).
-type Opencode struct{ db string }
+// Opencode reads opencode's SQLite store in-process, read-only (never writes
+// the database).
+type Opencode struct {
+	db   string
+	dirs []watch.Target
+}
 
 func NewOpencode(home string) *Opencode {
-	return &Opencode{db: filepath.Join(home, ".local", "share", "opencode", "opencode.db")}
+	cands := dataFiles(home, ".local/share/opencode/opencode.db", "opencode/opencode.db")
+	return &Opencode{db: pickFile(cands), dirs: watchParents(cands)}
 }
+
+// Path is the database file the source looks at, existing or not.
+func (o *Opencode) Path() string { return o.db }
 
 func (o *Opencode) Name() string { return "opencode" }
 
 func (o *Opencode) Units() ([]string, error) {
 	if _, err := os.Stat(o.db); err != nil {
-		return nil, nil
-	}
-	if _, err := exec.LookPath("sqlite3"); err != nil {
 		return nil, nil
 	}
 	return []string{o.db}, nil
@@ -38,7 +39,7 @@ func (o *Opencode) Fingerprint(p string) (string, error) { return statFingerprin
 // The database and its -wal file live in this directory; writes to the wal
 // are what signal new activity. Watch only the directory itself: it also
 // holds snapshot/repos trees that are not usage logs.
-func (o *Opencode) WatchDirs() []watch.Target { return []watch.Target{{Path: filepath.Dir(o.db)}} }
+func (o *Opencode) WatchDirs() []watch.Target { return o.dirs }
 
 // Legacy schema (until ~Oct 2026): one row per message in `message`.
 const opencodeLegacy = `SELECT id, session_id,
@@ -86,19 +87,6 @@ func opencodeQuery(tables map[string]bool) string {
 	return opencodeLegacy
 }
 
-func sqliteTables(p string) (map[string]bool, error) {
-	out, err := exec.Command("sqlite3", "-readonly", p,
-		"SELECT name FROM sqlite_master WHERE type='table'").Output()
-	if err != nil {
-		return nil, err
-	}
-	t := map[string]bool{}
-	for _, n := range strings.Fields(string(out)) {
-		t[n] = true
-	}
-	return t, nil
-}
-
 type opencodeRow struct {
 	ID         string  `json:"id"`
 	Session    string  `json:"session_id"`
@@ -125,21 +113,14 @@ func durationMs(created, completed int64) time.Duration {
 }
 
 func (o *Opencode) Parse(p string) (Result, error) {
-	// mode=ro + immutable is not used: the WAL must be read to see fresh rows.
-	tables, err := sqliteTables(p)
+	// Immutable mode is not used: the WAL must be read to see fresh rows.
+	tables, err := sqlite.Tables(p)
 	if err != nil {
-		return Result{}, fmt.Errorf("opencode sqlite3: %w", err)
-	}
-	cmd := exec.Command("sqlite3", "-readonly", "-json", p, opencodeQuery(tables))
-	out, err := cmd.Output()
-	if err != nil {
-		return Result{}, fmt.Errorf("opencode sqlite3: %w", err)
+		return Result{}, fmt.Errorf("opencode sqlite: %w", err)
 	}
 	var rows []opencodeRow
-	if len(out) > 0 {
-		if err := json.Unmarshal(out, &rows); err != nil {
-			return Result{}, fmt.Errorf("opencode json: %w", err)
-		}
+	if err := sqlite.JSON(p, opencodeQuery(tables), &rows); err != nil {
+		return Result{}, fmt.Errorf("opencode sqlite: %w", err)
 	}
 	var res Result
 	for _, r := range rows {

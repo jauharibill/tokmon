@@ -2,7 +2,6 @@ package source_test
 
 import (
 	"math"
-	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -126,9 +125,6 @@ func TestLimitAsOf(t *testing.T) {
 }
 
 func TestOpencodeBothSchemas(t *testing.T) {
-	if _, err := exec.LookPath("sqlite3"); err != nil {
-		t.Skip("sqlite3 not installed")
-	}
 	db := filepath.Join(t.TempDir(), "opencode.db")
 	ddl := `
 CREATE TABLE message (id text primary key, session_id text, time_created integer, data text);
@@ -145,9 +141,7 @@ INSERT INTO session_message VALUES ('m2','s1','assistant',2000,'{"model":{"id":"
 INSERT INTO session_message VALUES ('u1','s1','user',1500,'{}');
 INSERT INTO session_message VALUES ('m3','s1','assistant',2500,'{"model":{"id":"x","providerID":"y"},"time":{"created":2500}}');
 `
-	if out, err := exec.Command("sqlite3", db, ddl).CombinedOutput(); err != nil {
-		t.Fatalf("sqlite3: %v %s", err, out)
-	}
+	execSQL(t, db, ddl)
 	res, err := NewOpencode(t.TempDir()).Parse(db)
 	if err != nil {
 		t.Fatal(err)

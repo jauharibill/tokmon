@@ -81,6 +81,7 @@ func Detect() Plan {
 	if r, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = r
 	}
+	cleanupOld(exe)
 	mod := ""
 	if bi, ok := debug.ReadBuildInfo(); ok {
 		mod = bi.Main.Version
@@ -295,7 +296,7 @@ func replaceBinary(ctx context.Context, exe string, st State, tag string) error 
 	if err := os.Chmod(tmp.Name(), 0o755); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), exe)
+	return replaceExe(tmp.Name(), exe)
 }
 
 func download(ctx context.Context, url string, limit int64) ([]byte, error) {
@@ -331,7 +332,8 @@ func extractTokmon(arch []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if h.Typeflag == tar.TypeReg && filepath.Base(h.Name) == "tokmon" {
+		// The Windows archive carries tokmon.exe; the binary is the same.
+		if h.Typeflag == tar.TypeReg && strings.TrimSuffix(filepath.Base(h.Name), ".exe") == "tokmon" {
 			return io.ReadAll(io.LimitReader(tr, 200<<20))
 		}
 	}

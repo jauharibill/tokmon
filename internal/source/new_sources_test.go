@@ -3,7 +3,6 @@ package source_test
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -14,9 +13,6 @@ import (
 )
 
 func TestHermesParse(t *testing.T) {
-	if _, err := exec.LookPath("sqlite3"); err != nil {
-		t.Skip("sqlite3 not installed")
-	}
 	home := t.TempDir()
 	db := filepath.Join(home, ".hermes", "profiles", "work", "state.db")
 	if err := os.MkdirAll(filepath.Dir(db), 0o755); err != nil {
@@ -39,9 +35,7 @@ INSERT INTO session_model_usage (session_id, model, billing_provider, task, inpu
 INSERT INTO session_model_usage (session_id, model, billing_provider, task, input_tokens, last_seen)
   VALUES ('s2','no-time','x','', 10, 0);
 `
-	if out, err := exec.Command("sqlite3", db, ddl).CombinedOutput(); err != nil {
-		t.Fatalf("sqlite3: %v %s", err, out)
-	}
+	execSQL(t, db, ddl)
 	src := source.NewHermes(home)
 	units, err := src.Units()
 	if err != nil || len(units) != 1 {
@@ -70,9 +64,6 @@ INSERT INTO session_model_usage (session_id, model, billing_provider, task, inpu
 }
 
 func TestHermesOlderDBWithoutSessions(t *testing.T) {
-	if _, err := exec.LookPath("sqlite3"); err != nil {
-		t.Skip("sqlite3 not installed")
-	}
 	home := t.TempDir()
 	db := filepath.Join(home, ".hermes", "state.db")
 	if err := os.MkdirAll(filepath.Dir(db), 0o755); err != nil {
@@ -88,9 +79,7 @@ CREATE TABLE session_model_usage (
   actual_cost_usd REAL DEFAULT 0, first_seen REAL, last_seen REAL);
 INSERT INTO session_model_usage (session_id, model, input_tokens, last_seen) VALUES ('s1','m',10,100);
 `
-	if out, err := exec.Command("sqlite3", db, ddl).CombinedOutput(); err != nil {
-		t.Fatalf("sqlite3: %v %s", err, out)
-	}
+	execSQL(t, db, ddl)
 	res, err := source.NewHermes(home).Parse(db)
 	if err != nil || len(res.Events) != 1 {
 		t.Fatalf("events: %v %v", res.Events, err)
@@ -101,9 +90,6 @@ INSERT INTO session_model_usage (session_id, model, input_tokens, last_seen) VAL
 }
 
 func TestKiloParse(t *testing.T) {
-	if _, err := exec.LookPath("sqlite3"); err != nil {
-		t.Skip("sqlite3 not installed")
-	}
 	home := t.TempDir()
 	db := filepath.Join(home, ".local", "share", "kilo", "kilo.db")
 	if err := os.MkdirAll(filepath.Dir(db), 0o755); err != nil {
@@ -117,9 +103,7 @@ INSERT INTO message VALUES ('m1','s1',1000,'{"role":"assistant","providerID":"ki
 INSERT INTO message VALUES ('u1','s1',1100,'{"role":"user"}');
 INSERT INTO message VALUES ('m2','s1',1200,'{"role":"assistant","modelID":"x","tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}}');
 `
-	if out, err := exec.Command("sqlite3", db, ddl).CombinedOutput(); err != nil {
-		t.Fatalf("sqlite3: %v %s", err, out)
-	}
+	execSQL(t, db, ddl)
 	src := source.NewKilo(home)
 	units, err := src.Units()
 	if err != nil || len(units) != 1 {

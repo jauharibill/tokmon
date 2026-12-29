@@ -9,16 +9,16 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/jauharibill/tokmon/internal/sqlite"
 )
 
 var projects = []string{"/Users/demo/work/shop-api", "/Users/demo/work/web-app", "/Users/demo/oss/tokmon"}
 
-// WriteHome fills home with 30 days of usage ending at now. opencode data
-// needs the sqlite3 CLI and is skipped without it.
+// WriteHome fills home with 30 days of usage ending at now.
 func WriteHome(home string, now time.Time) error {
 	r := rand.New(rand.NewPCG(42, 7))
 	if err := writeClaude(home, now, r); err != nil {
@@ -27,10 +27,8 @@ func WriteHome(home string, now time.Time) error {
 	if err := writeCodex(home, now, r); err != nil {
 		return err
 	}
-	if _, err := exec.LookPath("sqlite3"); err == nil {
-		if err := writeOpencode(home, now, r); err != nil {
-			return err
-		}
+	if err := writeOpencode(home, now, r); err != nil {
+		return err
 	}
 	cfg := filepath.Join(home, ".config", "tokmon")
 	if err := os.MkdirAll(cfg, 0o755); err != nil {
@@ -229,10 +227,8 @@ INSERT INTO session_v2 VALUES ('demo-oc','/Users/demo/oss/tokmon');
 	sql.WriteString("COMMIT;\n")
 	db := filepath.Join(dir, "opencode.db")
 	_ = os.Remove(db)
-	cmd := exec.Command("sqlite3", db)
-	cmd.Stdin = strings.NewReader(sql.String())
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("sqlite3: %v %s", err, out)
+	if err := sqlite.Exec(db, sql.String()); err != nil {
+		return fmt.Errorf("opencode demo: %w", err)
 	}
 	return nil
 }

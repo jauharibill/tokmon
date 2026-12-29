@@ -1,28 +1,33 @@
 package source
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/jauharibill/tokmon/internal/model"
+	"github.com/jauharibill/tokmon/internal/sqlite"
 	"github.com/jauharibill/tokmon/internal/watch"
 )
 
 // Kilo reads the Kilo Code CLI SQLite store
 // (~/.local/share/kilo/kilo.db). Its schema follows opencode's: one row per
 // message in `message` (older) or `session_message` (current), with the
-// session's `directory` supplying the project. Read through the sqlite3 CLI
-// so no cgo/driver dependency is needed and the database is never written.
-type Kilo struct{ db string }
+// session's `directory` supplying the project. Read in-process, read-only,
+// so the database is never written.
+type Kilo struct {
+	db   string
+	dirs []watch.Target
+}
 
 func NewKilo(home string) *Kilo {
-	return &Kilo{db: filepath.Join(home, ".local", "share", "kilo", "kilo.db")}
+	cands := dataFiles(home, ".local/share/kilo/kilo.db", "kilo/kilo.db")
+	return &Kilo{db: pickFile(cands), dirs: watchParents(cands)}
 }
+
+// Path is the database file the source looks at, existing or not.
+func (k *Kilo) Path() string { return k.db }
 
 func (k *Kilo) Name() string { return "kilocode" }
 
@@ -30,15 +35,12 @@ func (k *Kilo) Units() ([]string, error) {
 	if _, err := os.Stat(k.db); err != nil {
 		return nil, nil
 	}
-	if _, err := exec.LookPath("sqlite3"); err != nil {
-		return nil, nil
-	}
 	return []string{k.db}, nil
 }
 
 func (k *Kilo) Fingerprint(p string) (string, error) { return statFingerprint(p, p+"-wal") }
 
-func (k *Kilo) WatchDirs() []watch.Target { return []watch.Target{{Path: filepath.Dir(k.db)}} }
+func (k *Kilo) WatchDirs() []watch.Target { return k.dirs }
 
 // Legacy Kilo schema: one row per message in `message`; session.directory
 // holds the project root (data.path.cwd is a fallback).
@@ -113,25 +115,19 @@ type kiloRow struct {
 func (k *Kilo) Parse(p string) (Result, error) {
 	snap, cleanup, err := snapshotSQLite(p)
 	if err != nil {
-		return Result{}, fmt.Errorf("kilocode sqlite3: %w", err)
+		return Result{}, fmt.Errorf("kilocode sqlite: %w", err)
 	}
 	defer cleanup()
-	tables, err := sqliteTables(snap)
+	tables, err := sqlite.Tables(snap)
 	if err != nil {
-		return Result{}, fmt.Errorf("kilocode sqlite3: %w", err)
+		return Result{}, fmt.Errorf("kilocode sqlite: %w", err)
 	}
 	if !tables["message"] && !tables["session_message"] {
 		return Result{}, nil
 	}
-	out, err := exec.Command("sqlite3", "-readonly", "-json", snap, kiloQuery(tables)).Output()
-	if err != nil {
-		return Result{}, fmt.Errorf("kilocode sqlite3: %w", err)
-	}
 	var rows []kiloRow
-	if len(out) > 0 {
-		if err := json.Unmarshal(out, &rows); err != nil {
-			return Result{}, fmt.Errorf("kilocode json: %w", err)
-		}
+	if err := sqlite.JSON(snap, kiloQuery(tables), &rows); err != nil {
+		return Result{}, fmt.Errorf("kilocode sqlite: %w", err)
 	}
 	var res Result
 	for _, r := range rows {

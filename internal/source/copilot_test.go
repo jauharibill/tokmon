@@ -1,7 +1,6 @@
 package source_test
 
 import (
-	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -9,14 +8,9 @@ import (
 )
 
 func TestCopilotSchemaWithoutUsageTable(t *testing.T) {
-	if _, err := exec.LookPath("sqlite3"); err != nil {
-		t.Skip("sqlite3 not installed")
-	}
 	db := filepath.Join(t.TempDir(), "session-store.db")
 	ddl := `CREATE TABLE sessions (id TEXT PRIMARY KEY, cwd TEXT); INSERT INTO sessions VALUES ('s1','/w');`
-	if out, err := exec.Command("sqlite3", db, ddl).CombinedOutput(); err != nil {
-		t.Fatalf("sqlite3: %v %s", err, out)
-	}
+	execSQL(t, db, ddl)
 	res, err := NewCopilot("").Parse(db)
 	if err != nil || len(res.Events) != 0 {
 		t.Fatalf("want no events and no error, got %v %v", res.Events, err)
@@ -24,9 +18,6 @@ func TestCopilotSchemaWithoutUsageTable(t *testing.T) {
 }
 
 func TestCopilotParse(t *testing.T) {
-	if _, err := exec.LookPath("sqlite3"); err != nil {
-		t.Skip("sqlite3 not installed")
-	}
 	db := filepath.Join(t.TempDir(), "session-store.db")
 	ddl := `
 CREATE TABLE sessions (id TEXT PRIMARY KEY, cwd TEXT);
@@ -41,9 +32,7 @@ INSERT INTO assistant_usage_events VALUES (1,'s1','gpt-5-mini',25789,1226,25600,
 -- a call with no tokens at all is not a billed call
 INSERT INTO assistant_usage_events VALUES (2,'s1','gpt-5-mini',0,0,0,0,0,'2026-08-15T08:49:57.000Z');
 `
-	if out, err := exec.Command("sqlite3", db, ddl).CombinedOutput(); err != nil {
-		t.Fatalf("sqlite3: %v %s", err, out)
-	}
+	execSQL(t, db, ddl)
 	res, err := NewCopilot("").Parse(db)
 	if err != nil {
 		t.Fatal(err)

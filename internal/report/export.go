@@ -26,7 +26,8 @@ func Render(ov Overview, format string) ([]byte, error) {
 func ExportDir() string {
 	dir, err := os.UserCacheDir()
 	if err != nil {
-		dir = filepath.Join(os.Getenv("HOME"), ".cache")
+		home, _ := os.UserHomeDir()
+		dir = filepath.Join(home, ".cache")
 	}
 	return filepath.Join(dir, "tokmon", "exports")
 }

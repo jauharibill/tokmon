@@ -104,9 +104,11 @@ type acctState struct {
 	fetching bool
 }
 
-// ConfigPath is ~/.config/tokmon/config.json.
+// ConfigPath is ~/.config/tokmon/config.json (on Windows, under
+// %USERPROFILE%).
 func ConfigPath() string {
-	return filepath.Join(os.Getenv("HOME"), ".config", "tokmon", "config.json")
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".config", "tokmon", "config.json")
 }
 
 // New builds the app for the current user.
